@@ -1,0 +1,63 @@
+const { app, BrowserWindow } = require('electron')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+const devServerUrl = process.env.VITE_DEV_SERVER_URL
+const builtFrontendPath = path.join(__dirname, '..', 'dist', 'index.html')
+const builtFrontendUrl = pathToFileURL(builtFrontendPath).href
+
+function isAllowedNavigation(url) {
+  if (devServerUrl) {
+    return url === new URL(devServerUrl).href
+  }
+
+  return url === builtFrontendUrl
+}
+
+function createWindow() {
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 900,
+    minHeight: 600,
+    backgroundColor: '#090a18',
+    title: 'Finora AI',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+
+  window.on('page-title-updated', (event) => {
+    event.preventDefault()
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedNavigation(url)) {
+      event.preventDefault()
+    }
+  })
+
+  if (devServerUrl) {
+    window.loadURL(devServerUrl)
+  } else {
+    window.loadFile(builtFrontendPath)
+  }
+}
+
+app.whenReady().then(() => {
+  createWindow()
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow()
+    }
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit()
+  }
+})
