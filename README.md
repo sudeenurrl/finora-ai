@@ -14,25 +14,31 @@ the starting point for a public portfolio project and uses fictional data only.
 - Reduced-motion support for the animated brand mark
 - An Electron desktop shell with a secure renderer configuration
 - A macOS desktop window with a 1280 × 800 initial size
+- An interactive welcome screen and navigable finance workspace
+- A fictional financial overview with calculated balances, monthly summaries,
+  cash-flow and spending charts, recent transactions, savings goals, and an
+  insights preview
+- Demo transactions, accounts, and savings goals screens
+- Collapsible navigation and persistent light/dark themes
 
 **Planned for future checkpoints**
 
-- Personal financial dashboards and analytics
-- Virtual accounts and transaction views
-- Budgets and savings goals
-- Light and dark themes
+- Budget management and analytics pages
 - An AI Financial Copilot
+- Real financial integrations are not planned for this fictional demo
 
-These features are not implemented yet. This project does not connect to real
-bank accounts or process credit card credentials.
+The planned features above are not implemented yet. Every overview amount,
+account, transaction, chart, goal, and insight in the current app is fictional
+demo data. This project does not connect to real bank accounts or process
+credit card credentials.
 
 ## Technology
 
 - Electron
 - React and TypeScript
 - Vite
-- Tailwind CSS
-- Motion
+- Tailwind CSS v4
+- Motion for React
 - Lucide React
 - Recharts
 
@@ -53,8 +59,8 @@ npm install
 npm run desktop:dev
 ```
 
-This starts Vite and opens Finora AI in an Electron window. The development
-server is bound to the local machine and is stopped when the desktop app exits.
+`npm run desktop:dev` starts Vite on the loopback interface and opens Finora AI
+in an Electron window. The development server is stopped when the app exits.
 
 To build the frontend and launch Electron against the built local files without
 a development server:
@@ -71,5 +77,6 @@ npm run lint
 npm run build
 ```
 
-The desktop shell is configured for local development and direct loading of the
-built frontend. Packaging and code signing are not part of this checkpoint.
+The desktop shell loads production assets directly from the local build output,
+without a development server. Packaging and code signing are not part of this
+checkpoint.

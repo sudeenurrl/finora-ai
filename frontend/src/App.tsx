@@ -1,83 +1,104 @@
-import { ArrowUpRight, LockKeyhole, Sparkles } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useEffect, useState } from 'react'
 import './App.css'
+import { DashboardHeader } from './components/DashboardHeader'
+import { Sidebar } from './components/Sidebar'
+import { WelcomeScreen } from './components/WelcomeScreen'
+import { NAVIGATION_ITEMS } from './data/navigation'
+import { AccountsPage } from './pages/AccountsPage'
+import { GoalsPage } from './pages/GoalsPage'
+import { OverviewPage } from './pages/OverviewPage'
+import { PlaceholderPage } from './pages/PlaceholderPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { TransactionsPage } from './pages/TransactionsPage'
+import type { PageId, Theme } from './types/finance'
+
+function getSavedTheme(): Theme {
+  const savedTheme = localStorage.getItem('finora-theme')
+  return savedTheme === 'light' ? 'light' : 'dark'
+}
 
 function App() {
+  const [theme, setTheme] = useState<Theme>(getSavedTheme)
+  const [started, setStarted] = useState(false)
+  const [activePage, setActivePage] = useState<PageId>('overview')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const reduceMotion = useReducedMotion()
+
+  useEffect(() => {
+    localStorage.setItem('finora-theme', theme)
+    document.documentElement.dataset.theme = theme
+  }, [theme])
+
+  const toggleTheme = () => {
+    setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')
+  }
+
+  const renderPage = () => {
+    switch (activePage) {
+      case 'overview':
+        return <OverviewPage onNavigate={setActivePage} />
+      case 'transactions':
+        return <TransactionsPage />
+      case 'accounts':
+        return <AccountsPage />
+      case 'goals':
+        return <GoalsPage />
+      case 'settings':
+        return <SettingsPage theme={theme} onToggleTheme={toggleTheme} />
+      default: {
+        const page = NAVIGATION_ITEMS.find((item) => item.id === activePage)
+        return page ? <PlaceholderPage item={page} /> : null
+      }
+    }
+  }
+
   return (
-    <main className="welcome">
-      <div className="ambient ambient-violet" aria-hidden="true" />
-      <div className="ambient ambient-cyan" aria-hidden="true" />
-
-      <header className="site-header">
-        <a className="wordmark" href="/" aria-label="Finora AI home">
-          <span className="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
-          <span>finora<span className="wordmark-ai">.ai</span></span>
-        </a>
-        <span className="header-note">
-          <span className="status-dot" />
-          EARLY PREVIEW
-        </span>
-      </header>
-
-      <section className="hero" aria-labelledby="hero-title">
-        <div className="hero-copy">
-          <p className="eyebrow"><Sparkles size={14} aria-hidden="true" /> YOUR MONEY, IN A NEW LIGHT</p>
-          <h1 id="hero-title">
-            Clarity for your
-            <br />
-            <span>financial future.</span>
-          </h1>
-          <p className="hero-description">
-            A more thoughtful way to understand your money, find your next move,
-            and feel good about what comes next.
-          </p>
-          <div className="preview-pill">
-            <span className="preview-pill-icon"><LockKeyhole size={15} aria-hidden="true" /></span>
-            <span>Private by design. Built with fictional demo data.</span>
-          </div>
-        </div>
-
-        <div className="hero-art" aria-hidden="true">
-          <div className="orbit orbit-outer" />
-          <div className="orbit orbit-inner" />
-          <div className="orbit-node node-top" />
-          <div className="orbit-node node-bottom" />
-          <div className="logo-aura" />
-          <div className="hero-logo">
-            <span className="hero-logo-bar bar-one" />
-            <span className="hero-logo-bar bar-two" />
-            <span className="hero-logo-bar bar-three" />
-          </div>
-          <div className="art-caption">
-            <span className="caption-line" />
-            <span>FINANCE, IN FLOW</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="roadmap" aria-label="Planned features">
-        <div className="roadmap-heading">
-          <span>THE ROAD AHEAD</span>
-          <ArrowUpRight size={15} aria-hidden="true" />
-        </div>
-        <div className="roadmap-items">
-          <span>Personal dashboard</span>
-          <i />
-          <span>Budgets &amp; goals</span>
-          <i />
-          <span>AI financial copilot</span>
-        </div>
-        <span className="roadmap-note">Coming in future builds</span>
-      </section>
-
-      <footer className="site-footer">
-        <span>© 2026 FINORA AI</span>
-        <span>MADE FOR A BRIGHTER BALANCE</span>
-      </footer>
-    </main>
+    <div className={`app-root theme-${theme}`}>
+      <AnimatePresence mode="wait" initial={false}>
+        {!started ? (
+          <WelcomeScreen key="welcome" onGetStarted={() => setStarted(true)} />
+        ) : (
+          <motion.div
+            className="dashboard-layout"
+            key="dashboard"
+            initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.99 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.3, ease: 'easeOut' }}
+          >
+            <Sidebar
+              activePage={activePage}
+              collapsed={sidebarCollapsed}
+              theme={theme}
+              onNavigate={setActivePage}
+              onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
+              onToggleTheme={toggleTheme}
+              onReturnHome={() => setStarted(false)}
+            />
+            <div className="dashboard-main">
+              <DashboardHeader
+                activePage={activePage}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+              />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  className="page-transition"
+                  key={activePage}
+                  initial={{ opacity: 0, y: reduceMotion ? 0 : 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: reduceMotion ? 0 : -4 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.18 }}
+                >
+                  {renderPage()}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 
