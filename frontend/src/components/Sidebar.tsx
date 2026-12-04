@@ -24,9 +24,9 @@ export function Sidebar({
   onReturnHome,
 }: SidebarProps) {
   const reduceMotion = useReducedMotion()
-  const primaryItems = NAVIGATION_ITEMS.slice(0, 6)
-  const secondaryItems = NAVIGATION_ITEMS.slice(6, 7)
-  const settingsItem = NAVIGATION_ITEMS[7]
+  const primaryItems = NAVIGATION_ITEMS.slice(0, 7)
+  const secondaryItems = NAVIGATION_ITEMS.slice(7, 8)
+  const settingsItem = NAVIGATION_ITEMS[8]
 
   return (
     <motion.aside

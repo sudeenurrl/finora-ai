@@ -6,6 +6,7 @@ import {
   CircleDollarSign,
   Compass,
   CreditCard,
+  HandCoins,
   Settings,
 } from 'lucide-react'
 import type { NavigationItem, PageId } from '../types/finance'
@@ -16,6 +17,12 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     label: 'Overview',
     description: 'Your financial snapshot, all in one place.',
     icon: Compass,
+  },
+  {
+    id: 'paycheck-planner',
+    label: 'Paycheck Planner',
+    description: 'Plan each paycheck before it arrives.',
+    icon: HandCoins,
   },
   {
     id: 'transactions',

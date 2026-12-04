@@ -20,17 +20,26 @@ the starting point for a public portfolio project and uses fictional data only.
   insights preview
 - Demo transactions, accounts, and savings goals screens
 - Collapsible navigation and persistent light/dark themes
+- Separate Demo Mode and Personal Mode; personal mode begins with empty records
+- Paycheck planning for weekly, biweekly, semimonthly, and monthly schedules
+- Integer-cent allocation editing, custom categories, pay-period navigation,
+  allocation charts, savings summaries, and over-budget warnings
+- Weekly and estimated monthly personal overview projections
 
 **Planned for future checkpoints**
 
 - Budget management and analytics pages
 - An AI Financial Copilot
-- Real financial integrations are not planned for this fictional demo
+- Local persistence for personal plans
+- Completed personal transactions and account balance tracking
 
-The planned features above are not implemented yet. Every overview amount,
-account, transaction, chart, goal, and insight in the current app is fictional
-demo data. This project does not connect to real bank accounts or process
-credit card credentials.
+Demo Mode uses fictional information only. Personal Mode displays only data
+entered during the current app session; personal paycheck plans are held in
+React state and are cleared when the app closes. Nothing is saved between
+sessions, sent to an external service, or combined with the fictional demo data.
+Personal Mode does not yet track completed transactions or account balances.
+This project does not connect to real bank accounts or process credit card
+credentials.
 
 ## Technology
 
@@ -41,12 +50,14 @@ credit card credentials.
 - Motion for React
 - Lucide React
 - Recharts
+- Vitest for calculation tests
 
 ## Privacy and safety principles
 
 - Demo financial information will be fictional.
 - No real banking connections or credit card credentials are used.
 - No API keys or secrets are needed to run the frontend in this checkpoint.
+- Personal-mode paycheck information remains in memory for the current session.
 - Development uses free, open-source tools.
 
 ## Run the desktop app locally
@@ -75,6 +86,7 @@ Quality checks:
 ```sh
 npm run lint
 npm run build
+npm run test
 ```
 
 The desktop shell loads production assets directly from the local build output,

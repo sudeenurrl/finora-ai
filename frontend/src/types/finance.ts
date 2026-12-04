@@ -9,8 +9,11 @@ export type PageId =
   | 'budgets'
   | 'goals'
   | 'analytics'
+  | 'paycheck-planner'
   | 'copilot'
   | 'settings'
+
+export type FinancialMode = 'demo' | 'personal'
 
 export type TransactionKind = 'income' | 'expense'
 

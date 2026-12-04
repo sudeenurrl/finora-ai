@@ -11,7 +11,12 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TransactionsPage } from './pages/TransactionsPage'
-import type { PageId, Theme } from './types/finance'
+import type { FinancialMode, PageId, Theme } from './types/finance'
+import type { PaycheckPlan } from './types/paycheck'
+import { PaycheckPlannerPage } from './pages/PaycheckPlannerPage'
+import { PersonalModePrompt } from './pages/PersonalModePrompt'
+import { PersonalOverviewPage } from './pages/PersonalOverviewPage'
+import { PersonalEmptyPage } from './pages/PersonalEmptyPage'
 
 function getSavedTheme(): Theme {
   const savedTheme = localStorage.getItem('finora-theme')
@@ -23,6 +28,8 @@ function App() {
   const [started, setStarted] = useState(false)
   const [activePage, setActivePage] = useState<PageId>('overview')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [dataMode, setDataMode] = useState<FinancialMode>('demo')
+  const [paycheckPlans, setPaycheckPlans] = useState<PaycheckPlan[]>([])
   const reduceMotion = useReducedMotion()
 
   useEffect(() => {
@@ -34,10 +41,63 @@ function App() {
     setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')
   }
 
+  const savePaycheckPlan = (plan: PaycheckPlan) => {
+    setPaycheckPlans((plans) => {
+      const exists = plans.some((existing) => existing.id === plan.id)
+      return exists
+        ? plans.map((existing) => existing.id === plan.id ? plan : existing)
+        : [...plans, plan]
+    })
+  }
+
+  const updatePaycheckPlan = (plan: PaycheckPlan) => {
+    setPaycheckPlans((plans) =>
+      plans.map((existing) => existing.id === plan.id ? plan : existing),
+    )
+  }
+
+  const deletePaycheckPlan = (planId: string) => {
+    setPaycheckPlans((plans) => plans.filter((plan) => plan.id !== planId))
+  }
+
   const renderPage = () => {
+    if (dataMode === 'personal') {
+      switch (activePage) {
+        case 'overview':
+          return (
+            <PersonalOverviewPage
+              plans={paycheckPlans}
+              onAddPaycheck={() => setActivePage('paycheck-planner')}
+            />
+          )
+        case 'paycheck-planner':
+          return (
+            <PaycheckPlannerPage
+              plans={paycheckPlans}
+              onSavePlan={savePaycheckPlan}
+              onUpdatePlan={updatePaycheckPlan}
+              onDeletePlan={deletePaycheckPlan}
+            />
+          )
+        case 'settings':
+          return <SettingsPage theme={theme} onToggleTheme={toggleTheme} />
+        default:
+          return (
+            <PersonalEmptyPage
+              pageId={activePage}
+              onNavigate={setActivePage}
+            />
+          )
+      }
+    }
+
     switch (activePage) {
       case 'overview':
         return <OverviewPage onNavigate={setActivePage} />
+      case 'paycheck-planner':
+        return (
+          <PersonalModePrompt onSwitch={() => setDataMode('personal')} />
+        )
       case 'transactions':
         return <TransactionsPage />
       case 'accounts':
@@ -79,7 +139,9 @@ function App() {
             <div className="dashboard-main">
               <DashboardHeader
                 activePage={activePage}
+                dataMode={dataMode}
                 theme={theme}
+                onModeChange={setDataMode}
                 onToggleTheme={toggleTheme}
               />
               <AnimatePresence mode="wait" initial={false}>

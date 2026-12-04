@@ -55,10 +55,11 @@ export function SettingsPage({ theme, onToggleTheme }: SettingsPageProps) {
       </section>
       <section className="surface-card privacy-card">
         <span className="panel-kicker">PRIVACY FIRST</span>
-        <h2>Demo-only by design</h2>
+        <h2>Your information stays yours</h2>
         <p>
-          This preview uses fictional financial information. It does not connect
-          to banks, store account credentials, or send data to an AI service.
+          Demo Mode uses fictional information. Personal Mode holds paycheck
+          plans in memory only for this session. Nothing connects to a bank or
+          leaves this app.
         </p>
       </section>
     </motion.div>
