@@ -73,6 +73,23 @@ credentials.
 
 Requirements: Node.js 20.19+ or 22.12+, and npm.
 
+### Using VS Code
+
+Open the repository root in VS Code, install the frontend dependencies once,
+then select **Finora AI: Run and Debug** in the Run and Debug sidebar and press
+**F5**. The launch configuration runs `npm run desktop:dev` from `frontend/`,
+starts Vite before Electron, and enables frontend hot reload. Stop the debug
+session with **Shift+F5**; this stops the development app and its Vite server.
+The Electron shell allows only one running app instance, preventing duplicate
+windows if the launch configuration is started again.
+
+```sh
+cd frontend
+npm install
+```
+
+### Using the terminal
+
 ```sh
 cd ~/Desktop/Finora-AI/frontend
 npm install

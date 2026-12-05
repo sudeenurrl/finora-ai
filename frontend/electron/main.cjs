@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url')
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const builtFrontendPath = path.join(__dirname, '..', 'dist', 'index.html')
 const builtFrontendUrl = pathToFileURL(builtFrontendPath).href
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
 
 function isAllowedNavigation(url) {
   if (devServerUrl) {
@@ -46,18 +47,32 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  createWindow()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
+if (!hasSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const [window] = BrowserWindow.getAllWindows()
+    if (window) {
+      if (window.isMinimized()) {
+        window.restore()
+      }
+      window.focus()
     }
   })
-})
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+  app.whenReady().then(() => {
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+}
