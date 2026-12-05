@@ -1,11 +1,13 @@
 const { app, BrowserWindow } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { openAccountDatabase } = require('./database.cjs')
 
 const devServerUrl = process.env.VITE_DEV_SERVER_URL
 const builtFrontendPath = path.join(__dirname, '..', 'dist', 'index.html')
 const builtFrontendUrl = pathToFileURL(builtFrontendPath).href
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
+let accountDatabase
 
 function isAllowedNavigation(url) {
   if (devServerUrl) {
@@ -61,6 +63,9 @@ if (!hasSingleInstanceLock) {
   })
 
   app.whenReady().then(() => {
+    accountDatabase = openAccountDatabase(
+      path.join(app.getPath('userData'), 'finora.sqlite'),
+    )
     createWindow()
 
     app.on('activate', () => {
@@ -73,6 +78,13 @@ if (!hasSingleInstanceLock) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') {
       app.quit()
+    }
+  })
+
+  app.on('before-quit', () => {
+    if (accountDatabase) {
+      accountDatabase.close()
+      accountDatabase = undefined
     }
   })
 }

@@ -29,12 +29,13 @@ the starting point for a public portfolio project and uses fictional data only.
 - Integer-cent allocation editing, custom categories, pay-period navigation,
   allocation charts, savings summaries, and over-budget warnings
 - Weekly and estimated monthly personal overview projections
+- A versioned SQLite account, profile, priority, and paycheck storage foundation
 
 **Planned for future checkpoints**
 
 - Budget management and analytics pages
 - An AI Financial Copilot
-- Local persistence for personal plans
+- Registration and sign-in screens, and connecting explicitly saved Personal Mode data to accounts
 - Completed personal transactions and account balance tracking
 
 Demo Mode uses fictional information only. Personal Mode displays only data
@@ -42,8 +43,9 @@ entered during the current app session; personal paycheck plans are held in
 React state and are cleared when the app closes. Personal names and financial
 priorities are also session-only preferences. Reopening onboarding preserves
 existing paycheck plans; profile and priority changes are managed in Settings.
-Nothing is saved between sessions, sent to an external service, or combined
-with fictional demo data. Personal Mode does not yet track completed
+Personal Mode's current onboarding and paycheck flows remain session-only and
+are not automatically written to the new database. Nothing is sent to an
+external service or combined with fictional demo data. Personal Mode does not yet track completed
 transactions or account balances. Financial priorities are not funded savings
 goals or completed transactions.
 This project does not connect to real bank accounts or process credit card
@@ -68,6 +70,39 @@ credentials.
 - Personal-mode paycheck information remains in memory for the current session.
 - Personal profile details and selected priorities remain in memory for the current session.
 - Development uses free, open-source tools.
+
+## Local database foundation
+
+The Electron main process initializes a versioned SQLite database at
+`app.getPath('userData')/finora.sqlite`, outside the repository. It uses
+Electron's built-in `node:sqlite` module; the installed Electron 45.6.1 runtime
+was verified to provide Node.js 24.23.0 and `DatabaseSync`. The host Node
+version is not used for the running desktop database. On POSIX systems the
+database file is restricted to owner read/write permissions.
+
+Schema migration version 1 defines accounts with unique normalized email
+addresses and scrypt credential parameters, user profiles and financial
+priorities, account-owned paycheck plans, and account-owned allocations.
+Monetary values are stored as integer cents. Repository methods validate
+inputs, use parameterized SQL, enforce foreign keys and account scoping, and
+perform updates transactionally. Passwords are hashed in the Electron main
+process using Node.js `crypto.scrypt` with a random 16-byte salt, work factors
+`N=32768`, `r=8`, `p=1`, and a 64-byte derived key; verification uses
+`timingSafeEqual`. Password hashes are never returned by account lookup
+methods.
+
+Database and password services are not exposed to the renderer; there is no
+preload bridge or login/registration UI in this checkpoint. The database is
+initialized, but existing session-only profile and paycheck state is not
+automatically saved. SQLite is **not encrypted at rest**; local database
+contents remain readable to processes with access to the user's files. This
+foundation does not add bank connections, external APIs, or completed
+transactions.
+
+The desktop app can still be developed with Node.js 20.19+ or 22.12+ as
+described above because its database runs on Electron's bundled runtime.
+Running the SQLite automated tests requires host Node.js 22.12+ because
+Node.js 20 does not include `node:sqlite`.
 
 ## Run the desktop app locally
 
