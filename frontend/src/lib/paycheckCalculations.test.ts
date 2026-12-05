@@ -20,6 +20,8 @@ const allocations: BudgetAllocation[] = [
 describe('parseMoneyToCents', () => {
   it('converts whole and decimal amounts to exact integer cents', () => {
     expect(parseMoneyToCents('1250')).toBe(125_000)
+    expect(parseMoneyToCents('1,000')).toBe(100_000)
+    expect(parseMoneyToCents('1,000.00')).toBe(100_000)
     expect(parseMoneyToCents('1250.4')).toBe(125_040)
     expect(parseMoneyToCents('0.09')).toBe(9)
     expect(parseMoneyToCents('99999999.99')).toBe(9_999_999_999)
@@ -31,7 +33,9 @@ describe('parseMoneyToCents', () => {
     '-1.00',
     '1.009',
     'one hundred',
-    '100,000.00',
+    '100,00.00',
+    '1,00.00',
+    '1000,000.00',
     '100000000.00',
   ])('rejects invalid monetary input %j without rounding', (value) => {
     expect(() => parseMoneyToCents(value)).toThrow()

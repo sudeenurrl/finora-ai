@@ -7,6 +7,8 @@ interface DashboardHeaderProps {
   activePage: PageId
   dataMode: FinancialMode
   theme: Theme
+  personalName: string
+  personalInitials: string
   onModeChange: (mode: FinancialMode) => void
   onToggleTheme: () => void
 }
@@ -15,6 +17,8 @@ export function DashboardHeader({
   activePage,
   dataMode,
   theme,
+  personalName,
+  personalInitials,
   onModeChange,
   onToggleTheme,
 }: DashboardHeaderProps) {
@@ -60,9 +64,11 @@ export function DashboardHeader({
         </span>
         <div
           className="avatar"
-          aria-label={dataMode === 'demo' ? 'Fictional demo profile' : 'Personal workspace'}
+          aria-label={dataMode === 'demo'
+            ? 'Fictional demo profile'
+            : personalName ? `${personalName} personal profile` : 'Personal workspace'}
         >
-          {dataMode === 'demo' ? 'AR' : 'ME'}
+          {dataMode === 'demo' ? 'AR' : personalInitials}
         </div>
       </div>
     </header>

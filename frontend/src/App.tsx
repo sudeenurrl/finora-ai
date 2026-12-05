@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import './App.css'
 import { DashboardHeader } from './components/DashboardHeader'
+import { OnboardingFlow } from './components/OnboardingFlow'
 import { Sidebar } from './components/Sidebar'
 import { WelcomeScreen } from './components/WelcomeScreen'
 import { NAVIGATION_ITEMS } from './data/navigation'
@@ -13,10 +14,12 @@ import { SettingsPage } from './pages/SettingsPage'
 import { TransactionsPage } from './pages/TransactionsPage'
 import type { FinancialMode, PageId, Theme } from './types/finance'
 import type { PaycheckPlan } from './types/paycheck'
+import type { PersonalProfile } from './types/profile'
 import { PaycheckPlannerPage } from './pages/PaycheckPlannerPage'
 import { PersonalModePrompt } from './pages/PersonalModePrompt'
 import { PersonalOverviewPage } from './pages/PersonalOverviewPage'
 import { PersonalEmptyPage } from './pages/PersonalEmptyPage'
+import { getAvatarInitials } from './lib/onboarding'
 
 function getSavedTheme(): Theme {
   const savedTheme = localStorage.getItem('finora-theme')
@@ -26,10 +29,15 @@ function getSavedTheme(): Theme {
 function App() {
   const [theme, setTheme] = useState<Theme>(getSavedTheme)
   const [started, setStarted] = useState(false)
+  const [showOnboarding, setShowOnboarding] = useState(false)
   const [activePage, setActivePage] = useState<PageId>('overview')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [dataMode, setDataMode] = useState<FinancialMode>('demo')
   const [paycheckPlans, setPaycheckPlans] = useState<PaycheckPlan[]>([])
+  const [personalProfile, setPersonalProfile] = useState<PersonalProfile>({
+    firstName: '',
+    priorities: [],
+  })
   const reduceMotion = useReducedMotion()
 
   useEffect(() => {
@@ -60,6 +68,18 @@ function App() {
     setPaycheckPlans((plans) => plans.filter((plan) => plan.id !== planId))
   }
 
+  const completePersonalOnboarding = (
+    profile: PersonalProfile,
+    plans: PaycheckPlan[],
+  ) => {
+    setPersonalProfile(profile)
+    setPaycheckPlans(plans)
+    setDataMode('personal')
+    setActivePage('overview')
+    setShowOnboarding(false)
+    setStarted(true)
+  }
+
   const renderPage = () => {
     if (dataMode === 'personal') {
       switch (activePage) {
@@ -67,7 +87,9 @@ function App() {
           return (
             <PersonalOverviewPage
               plans={paycheckPlans}
+              profile={personalProfile}
               onAddPaycheck={() => setActivePage('paycheck-planner')}
+              onEditProfile={() => setActivePage('settings')}
             />
           )
         case 'paycheck-planner':
@@ -80,7 +102,15 @@ function App() {
             />
           )
         case 'settings':
-          return <SettingsPage theme={theme} onToggleTheme={toggleTheme} />
+          return (
+            <SettingsPage
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              mode={dataMode}
+              profile={personalProfile}
+              onSaveProfile={setPersonalProfile}
+            />
+          )
         default:
           return (
             <PersonalEmptyPage
@@ -105,7 +135,15 @@ function App() {
       case 'goals':
         return <GoalsPage />
       case 'settings':
-        return <SettingsPage theme={theme} onToggleTheme={toggleTheme} />
+        return (
+          <SettingsPage
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            mode={dataMode}
+            profile={personalProfile}
+            onSaveProfile={setPersonalProfile}
+          />
+        )
       default: {
         const page = NAVIGATION_ITEMS.find((item) => item.id === activePage)
         return page ? <PlaceholderPage item={page} /> : null
@@ -117,7 +155,25 @@ function App() {
     <div className={`app-root theme-${theme}`}>
       <AnimatePresence mode="wait" initial={false}>
         {!started ? (
-          <WelcomeScreen key="welcome" onGetStarted={() => setStarted(true)} />
+          showOnboarding ? (
+            <OnboardingFlow
+              key="onboarding"
+              initialProfile={personalProfile}
+              existingPlans={paycheckPlans}
+              onComplete={completePersonalOnboarding}
+              onCancel={() => setShowOnboarding(false)}
+            />
+          ) : (
+            <WelcomeScreen
+              key="welcome"
+              onGetStarted={() => setShowOnboarding(true)}
+              onExploreDemo={() => {
+                setDataMode('demo')
+                setActivePage('overview')
+                setStarted(true)
+              }}
+            />
+          )
         ) : (
           <motion.div
             className="dashboard-layout"
@@ -134,7 +190,10 @@ function App() {
               onNavigate={setActivePage}
               onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
               onToggleTheme={toggleTheme}
-              onReturnHome={() => setStarted(false)}
+              onReturnHome={() => {
+                setShowOnboarding(false)
+                setStarted(false)
+              }}
             />
             <div className="dashboard-main">
               <DashboardHeader
@@ -142,6 +201,8 @@ function App() {
                 dataMode={dataMode}
                 theme={theme}
                 onModeChange={setDataMode}
+                personalName={personalProfile.firstName}
+                personalInitials={getAvatarInitials(personalProfile.firstName)}
                 onToggleTheme={toggleTheme}
               />
               <AnimatePresence mode="wait" initial={false}>

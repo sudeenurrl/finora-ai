@@ -1,22 +1,29 @@
-import { ArrowUpRight, CirclePlus, ShieldCheck } from 'lucide-react'
+import { ArrowUpRight, CirclePlus, Pencil, ShieldCheck } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 import { PaycheckAllocationChart } from '../components/PaycheckAllocationChart'
+import { FINANCIAL_PRIORITY_OPTIONS } from '../data/financialPriorities'
+import { getAvatarInitials } from '../lib/onboarding'
 import {
   calculatePlansSummary,
   formatCents,
   scalePaycheckCents,
 } from '../lib/paycheckCalculations'
 import type { BudgetAllocation, FinancialView, PaycheckPlan } from '../types/paycheck'
+import type { PersonalProfile } from '../types/profile'
 
 interface PersonalOverviewPageProps {
   plans: PaycheckPlan[]
+  profile: PersonalProfile
   onAddPaycheck: () => void
+  onEditProfile: () => void
 }
 
 export function PersonalOverviewPage({
   plans,
+  profile,
   onAddPaycheck,
+  onEditProfile,
 }: PersonalOverviewPageProps) {
   const [view, setView] = useState<FinancialView>('weekly')
   const reduceMotion = useReducedMotion()
@@ -33,15 +40,39 @@ export function PersonalOverviewPage({
       transition={{ duration: reduceMotion ? 0 : 0.24 }}
     >
       <div className="personal-overview-heading">
-        <div>
-          <p>Your finances, built from the information you choose to enter.</p>
-          <span><ShieldCheck size={14} aria-hidden="true" /> Personal data stays in this session only.</span>
+        <div className="personal-overview-identity">
+          <div className="personal-profile-avatar" role="img" aria-label={`Avatar initials: ${getAvatarInitials(profile.firstName)}`}>
+            {getAvatarInitials(profile.firstName)}
+          </div>
+          <div className="personal-overview-identity-copy">
+            <h2>{profile.firstName ? `Good to see you, ${profile.firstName}` : 'Your personal overview'}</h2>
+            <p>Your finances, built from the information you choose to enter.</p>
+            <span className="personal-overview-session-note">
+              <ShieldCheck size={14} aria-hidden="true" /> Personal data stays in this session only.
+            </span>
+          </div>
         </div>
         <button className="primary-button" type="button" onClick={onAddPaycheck}>
           <CirclePlus size={16} aria-hidden="true" />
           Add Paycheck
         </button>
       </div>
+
+      <section className="personal-priorities-strip" aria-label="Personal financial priorities">
+        <div>
+          <span className="panel-kicker">YOUR PRIORITIES</span>
+          <small>Preferences only · not funded goals or completed transactions</small>
+        </div>
+        <div className="personal-priority-chips">
+          {profile.priorities.length > 0 ? profile.priorities.map((priority) => {
+            const option = FINANCIAL_PRIORITY_OPTIONS.find(({ id }) => id === priority)
+            return option ? <span className="personal-priority-chip" key={priority}>{option.label}</span> : null
+          }) : <span className="personal-no-priorities">No priorities selected yet</span>}
+        </div>
+        <button className="personal-edit-profile-button" type="button" onClick={onEditProfile}>
+          <Pencil size={13} aria-hidden="true" /> Edit profile
+        </button>
+      </section>
 
       <div className="financial-view-toggle" role="group" aria-label="Financial summary period">
         <span>View summary</span>

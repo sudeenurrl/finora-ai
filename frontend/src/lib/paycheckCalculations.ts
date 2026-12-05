@@ -17,7 +17,7 @@ const PAY_PERIODS_PER_YEAR: Record<PayFrequency, number> = {
   monthly: 12,
 }
 
-const MONEY_PATTERN = /^\d+(?:\.\d{1,2})?$/
+const MONEY_PATTERN = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const CATEGORY_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} &'’-]{0,29}$/u
 
@@ -30,7 +30,7 @@ export function parseMoneyToCents(input: string): number {
     throw new Error('Use digits and up to two decimal places (for example, 1250.00).')
   }
 
-  const [wholePart = '', fractionalPart = ''] = value.split('.')
+  const [wholePart = '', fractionalPart = ''] = value.replaceAll(',', '').split('.')
   if (wholePart.length > 8) {
     throw new Error('The amount is too large.')
   }

@@ -21,6 +21,10 @@ the starting point for a public portfolio project and uses fictional data only.
 - Demo transactions, accounts, and savings goals screens
 - Collapsible navigation and persistent light/dark themes
 - Separate Demo Mode and Personal Mode; personal mode begins with empty records
+- A guided three-step personal onboarding flow, with a separate Explore Demo path
+- Optional session-only preferred name and generated avatar initials
+- Optional paycheck setup using the same paycheck planner and validated cent calculations
+- Session-only financial priority preferences, editable in Personal Mode settings
 - Paycheck planning for weekly, biweekly, semimonthly, and monthly schedules
 - Integer-cent allocation editing, custom categories, pay-period navigation,
   allocation charts, savings summaries, and over-budget warnings
@@ -35,9 +39,13 @@ the starting point for a public portfolio project and uses fictional data only.
 
 Demo Mode uses fictional information only. Personal Mode displays only data
 entered during the current app session; personal paycheck plans are held in
-React state and are cleared when the app closes. Nothing is saved between
-sessions, sent to an external service, or combined with the fictional demo data.
-Personal Mode does not yet track completed transactions or account balances.
+React state and are cleared when the app closes. Personal names and financial
+priorities are also session-only preferences. Reopening onboarding preserves
+existing paycheck plans; profile and priority changes are managed in Settings.
+Nothing is saved between sessions, sent to an external service, or combined
+with fictional demo data. Personal Mode does not yet track completed
+transactions or account balances. Financial priorities are not funded savings
+goals or completed transactions.
 This project does not connect to real bank accounts or process credit card
 credentials.
 
@@ -58,6 +66,7 @@ credentials.
 - No real banking connections or credit card credentials are used.
 - No API keys or secrets are needed to run the frontend in this checkpoint.
 - Personal-mode paycheck information remains in memory for the current session.
+- Personal profile details and selected priorities remain in memory for the current session.
 - Development uses free, open-source tools.
 
 ## Run the desktop app locally

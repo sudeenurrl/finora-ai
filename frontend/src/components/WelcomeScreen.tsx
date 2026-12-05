@@ -3,9 +3,10 @@ import { motion, useReducedMotion } from 'motion/react'
 
 interface WelcomeScreenProps {
   onGetStarted: () => void
+  onExploreDemo: () => void
 }
 
-export function WelcomeScreen({ onGetStarted }: WelcomeScreenProps) {
+export function WelcomeScreen({ onGetStarted, onExploreDemo }: WelcomeScreenProps) {
   const reduceMotion = useReducedMotion()
 
   return (
@@ -50,16 +51,21 @@ export function WelcomeScreen({ onGetStarted }: WelcomeScreenProps) {
             A more thoughtful way to understand your money, find your next move,
             and feel good about what comes next.
           </p>
-          <motion.button
-            className="get-started-button"
-            type="button"
-            onClick={onGetStarted}
-            whileHover={reduceMotion ? undefined : { y: -2, scale: 1.015 }}
-            whileTap={reduceMotion ? undefined : { scale: 0.98 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18 }}
-          >
-            Get started <ArrowRight size={17} aria-hidden="true" />
-          </motion.button>
+          <div className="welcome-actions">
+            <motion.button
+              className="get-started-button"
+              type="button"
+              onClick={onGetStarted}
+              whileHover={reduceMotion ? undefined : { y: -2, scale: 1.015 }}
+              whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+              transition={{ duration: reduceMotion ? 0 : 0.18 }}
+            >
+              Get started <ArrowRight size={17} aria-hidden="true" />
+            </motion.button>
+            <button className="explore-demo-button" type="button" onClick={onExploreDemo}>
+              Explore Demo
+            </button>
+          </div>
           <div className="preview-pill">
             <span className="preview-pill-icon">
               <LockKeyhole size={15} aria-hidden="true" />
