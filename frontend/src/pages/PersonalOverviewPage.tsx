@@ -15,6 +15,7 @@ import type { PersonalProfile } from '../types/profile'
 interface PersonalOverviewPageProps {
   plans: PaycheckPlan[]
   profile: PersonalProfile
+  saveStatus: 'saved' | 'saving' | 'error'
   onAddPaycheck: () => void
   onEditProfile: () => void
 }
@@ -22,6 +23,7 @@ interface PersonalOverviewPageProps {
 export function PersonalOverviewPage({
   plans,
   profile,
+  saveStatus,
   onAddPaycheck,
   onEditProfile,
 }: PersonalOverviewPageProps) {
@@ -48,7 +50,12 @@ export function PersonalOverviewPage({
             <h2>{profile.firstName ? `Good to see you, ${profile.firstName}` : 'Your personal overview'}</h2>
             <p>Your finances, built from the information you choose to enter.</p>
             <span className="personal-overview-session-note">
-              <ShieldCheck size={14} aria-hidden="true" /> Personal data stays in this session only.
+              <ShieldCheck size={14} aria-hidden="true" />
+              {saveStatus === 'saving'
+                ? 'Saving local changes…'
+                : saveStatus === 'error'
+                  ? 'Save failed — changes may not be stored.'
+                  : 'Personal data is saved on this device.'}
             </span>
           </div>
         </div>
@@ -173,7 +180,7 @@ export function PersonalOverviewPage({
         </>
       )}
       <p className="personal-session-footnote">
-        Personal paycheck plans are held in memory only and are cleared when you close the app.
+        Personal information is stored in this device’s local database, which is not encrypted at rest.
       </p>
     </motion.div>
   )

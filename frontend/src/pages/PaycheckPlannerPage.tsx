@@ -27,6 +27,7 @@ import type { BudgetAllocation, PaycheckPlan } from '../types/paycheck'
 
 interface PaycheckPlannerPageProps {
   plans: PaycheckPlan[]
+  saveStatus: 'saved' | 'saving' | 'error'
   onSavePlan: (plan: PaycheckPlan) => void
   onUpdatePlan: (plan: PaycheckPlan) => void
   onDeletePlan: (planId: string) => void
@@ -36,6 +37,7 @@ const MAX_ALLOCATIONS = 25
 
 export function PaycheckPlannerPage({
   plans,
+  saveStatus,
   onSavePlan,
   onUpdatePlan,
   onDeletePlan,
@@ -236,7 +238,11 @@ export function PaycheckPlannerPage({
         </div>
         <span className="memory-note">
           <Wallet size={14} aria-hidden="true" />
-          Session only · not saved yet
+          {saveStatus === 'saving'
+            ? 'Saving changes…'
+            : saveStatus === 'error'
+              ? 'Save failed · try again'
+              : 'Saved on this device'}
         </span>
       </div>
 
@@ -294,7 +300,7 @@ export function PaycheckPlannerPage({
             <CirclePlus size={16} aria-hidden="true" />
             Add your first paycheck
           </button>
-          <small>Your information stays in memory for this session and is not saved between launches.</small>
+          <small>Your personal information is stored locally in your account on this device.</small>
         </section>
       ) : selectedPlan && payPeriod && summary ? (
         <>
@@ -530,7 +536,7 @@ export function PaycheckPlannerPage({
             </div>
           </div>
           <p className="paycheck-data-footnote">
-            Personal details are held only in React memory for this session. Closing the app will clear these unsaved plans.
+            Personal plans are saved to your local account. Database writes are not encrypted at rest.
           </p>
         </>
       ) : null}

@@ -15,7 +15,7 @@ import type { FinancialPriority, PersonalProfile } from '../types/profile'
 interface OnboardingFlowProps {
   initialProfile: PersonalProfile
   existingPlans: PaycheckPlan[]
-  onComplete: (profile: PersonalProfile, plans: PaycheckPlan[]) => void
+  onComplete: (profile: PersonalProfile, plans: PaycheckPlan[]) => Promise<void>
   onCancel: () => void
 }
 
@@ -44,12 +44,15 @@ export function OnboardingFlow({
   const [incomeErrors, setIncomeErrors] = useState<{ amount?: string; payday?: string }>({})
   const [priorities, setPriorities] = useState<FinancialPriority[]>(initialProfile.priorities)
   const [completionError, setCompletionError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
   const [paycheckDraft, setPaycheckDraft] = useState<PaycheckPlan>()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const draftIdRef = useRef<string | undefined>(undefined)
   const existingPlan = existingPlans[0]
 
-  const finish = (selectedPriorities = priorities) => {
+  const finish = async (selectedPriorities = priorities) => {
+    setIsSaving(true)
+    setCompletionError('')
     try {
       const completion = completeOnboarding({
         firstName,
@@ -57,9 +60,11 @@ export function OnboardingFlow({
         existingPlans,
         paycheckDraft,
       })
-      onComplete(completion.profile, completion.paycheckPlans)
+      await onComplete(completion.profile, completion.paycheckPlans)
     } catch (error) {
-      setCompletionError(error instanceof Error ? error.message : 'Review your profile and try again.')
+      setCompletionError(error instanceof Error ? error.message : 'Your information could not be saved. Please try again.')
+    } finally {
+      setIsSaving(false)
     }
   }
 
@@ -216,7 +221,7 @@ export function OnboardingFlow({
                 </label>
                 <div className="onboarding-privacy-note">
                   <LockKeyhole size={15} aria-hidden="true" />
-                  Your profile stays in memory for this session only.
+                  Your profile is saved to this account on this device.
                 </div>
               </div>
             )}
@@ -341,14 +346,14 @@ export function OnboardingFlow({
             className="secondary-button"
             type="button"
             onClick={() => setStep((current) => Math.max(0, current - 1))}
-            disabled={step === 0}
+            disabled={step === 0 || isSaving}
           >
             <ArrowLeft size={15} aria-hidden="true" />
             Back
           </button>
           <div className="onboarding-action-end">
             {step === 1 && (
-              <button className="onboarding-skip-button" type="button" onClick={skipIncome}>
+              <button className="onboarding-skip-button" type="button" onClick={skipIncome} disabled={isSaving}>
                 Skip income setup
               </button>
             )}
@@ -357,6 +362,7 @@ export function OnboardingFlow({
                 className="onboarding-skip-button"
                 type="button"
                 onClick={() => finish(initialProfile.priorities)}
+                disabled={isSaving}
               >
                 Skip for now
               </button>
@@ -366,19 +372,21 @@ export function OnboardingFlow({
                 className="primary-button"
                 type="button"
                 onClick={step === 0 ? continueFromProfile : continueFromIncome}
+                disabled={isSaving}
               >
                 Continue <ArrowRight size={15} aria-hidden="true" />
               </button>
             ) : (
-              <button className="primary-button" type="button" onClick={() => finish()}>
-                Create my workspace <Check size={15} aria-hidden="true" />
+              <button className="primary-button" type="button" onClick={() => finish()} disabled={isSaving}>
+                {isSaving ? 'Saving…' : 'Create my workspace'}
+                {!isSaving && <Check size={15} aria-hidden="true" />}
               </button>
             )}
           </div>
         </div>
         <p className="onboarding-session-note">
           <LockKeyhole size={13} aria-hidden="true" />
-          Personal details are session-only and never leave this app.
+          Personal details are saved locally to your account on this device.
         </p>
       </section>
     </motion.main>

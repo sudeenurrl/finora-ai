@@ -161,6 +161,20 @@ function validateIdentifier(value, label) {
   return value
 }
 
+function validateObjectKeys(value, expectedKeys, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${label} must be an object.`)
+  }
+  const actualKeys = Object.keys(value).sort()
+  const allowedKeys = [...expectedKeys].sort()
+  if (
+    actualKeys.length !== allowedKeys.length ||
+    actualKeys.some((key, index) => key !== allowedKeys[index])
+  ) {
+    throw new TypeError(`${label} has an invalid shape.`)
+  }
+}
+
 function normalizeEmail(email) {
   if (typeof email !== 'string') {
     throw new TypeError('Email address must be a string.')
@@ -176,9 +190,7 @@ function normalizeEmail(email) {
 }
 
 function validateProfile(profile) {
-  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
-    throw new TypeError('Profile must be an object.')
-  }
+  validateObjectKeys(profile, ['firstName', 'priorities'], 'Profile')
   if (typeof profile.firstName !== 'string') {
     throw new TypeError('Profile first name must be a string.')
   }
@@ -194,6 +206,51 @@ function validateProfile(profile) {
     throw new TypeError('Profile priorities are invalid.')
   }
   return { firstName, priorities: [...profile.priorities] }
+}
+
+function replaceProfile(database, accountId, profile) {
+  database.prepare(`
+    INSERT INTO user_profiles (account_id, first_name) VALUES (?, ?)
+    ON CONFLICT(account_id) DO UPDATE SET first_name = excluded.first_name
+  `).run(accountId, profile.firstName)
+  database.prepare('DELETE FROM financial_priorities WHERE account_id = ?').run(accountId)
+  const insertPriority = database.prepare(`
+    INSERT INTO financial_priorities (account_id, priority, position) VALUES (?, ?, ?)
+  `)
+  profile.priorities.forEach((priority, position) => {
+    insertPriority.run(accountId, priority, position)
+  })
+}
+
+function replacePaycheckPlans(database, accountId, plans) {
+  const account = database.prepare('SELECT 1 FROM accounts WHERE id = ?').get(accountId)
+  if (!account) {
+    throw new Error('Cannot save paycheck plans for an unknown account.')
+  }
+  database.prepare('DELETE FROM paycheck_plans WHERE account_id = ?').run(accountId)
+  const insertPlan = database.prepare(`
+    INSERT INTO paycheck_plans (account_id, id, take_home_cents, payday, frequency)
+    VALUES (?, ?, ?, ?, ?)
+  `)
+  const insertAllocation = database.prepare(`
+    INSERT INTO paycheck_allocations (
+      account_id, plan_id, id, position, category, name, amount_cents
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `)
+  for (const plan of plans) {
+    insertPlan.run(accountId, plan.id, plan.takeHomeCents, plan.payday, plan.frequency)
+    plan.allocations.forEach((allocation, position) => {
+      insertAllocation.run(
+        accountId,
+        plan.id,
+        allocation.id,
+        position,
+        allocation.category,
+        allocation.name,
+        allocation.amountCents,
+      )
+    })
+  }
 }
 
 function validatePayday(payday, frequency) {
@@ -215,9 +272,11 @@ function validatePlans(plans) {
   }
   const planIds = new Set()
   return plans.map((plan) => {
-    if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
-      throw new TypeError('Each paycheck plan must be an object.')
-    }
+    validateObjectKeys(
+      plan,
+      ['id', 'takeHomeCents', 'payday', 'frequency', 'allocations'],
+      'Paycheck plan',
+    )
     const id = validateIdentifier(plan.id, 'Paycheck plan ID')
     if (planIds.has(id)) {
       throw new TypeError('Paycheck plan IDs must be unique.')
@@ -242,9 +301,11 @@ function validatePlans(plans) {
     const allocationIds = new Set()
     const allocationNames = new Set()
     const allocations = plan.allocations.map((allocation) => {
-      if (!allocation || typeof allocation !== 'object' || Array.isArray(allocation)) {
-        throw new TypeError('Each paycheck allocation must be an object.')
-      }
+      validateObjectKeys(
+        allocation,
+        ['id', 'category', 'name', 'amountCents'],
+        'Paycheck allocation',
+      )
       const allocationId = validateIdentifier(allocation.id, 'Allocation ID')
       if (allocationIds.has(allocationId)) {
         throw new TypeError('Allocation IDs must be unique within a paycheck plan.')
@@ -304,10 +365,20 @@ class AccountDatabase {
     this.#database = database
   }
 
-  async createAccount({ email, password } = {}) {
+  async createAccount({ email, password, firstName } = {}) {
     const { email: trimmedEmail, normalizedEmail } = normalizeEmail(email)
     if (typeof password !== 'string') {
       throw new TypeError('Password must be a string.')
+    }
+    if (firstName !== undefined && typeof firstName !== 'string') {
+      throw new TypeError('Profile first name must be a string.')
+    }
+    const trimmedFirstName = firstName?.trim() ?? ''
+    if (
+      trimmedFirstName.length > 40 ||
+      (trimmedFirstName && !FIRST_NAME_PATTERN.test(trimmedFirstName))
+    ) {
+      throw new TypeError('Profile first name is invalid.')
     }
     const existing = this.#database
       .prepare('SELECT 1 FROM accounts WHERE normalized_email = ?')
@@ -342,6 +413,11 @@ class AccountDatabase {
         credential.parameters.keyLength,
         account.createdAt,
       )
+      if (firstName !== undefined) {
+        this.#database.prepare(`
+          INSERT INTO user_profiles (account_id, first_name) VALUES (?, ?)
+        `).run(account.id, trimmedFirstName)
+      }
     })
     return {
       id: account.id,
@@ -393,17 +469,7 @@ class AccountDatabase {
     const id = validateIdentifier(accountId, 'Account ID')
     const validatedProfile = validateProfile(profile)
     return withTransaction(this.#database, () => {
-      this.#database.prepare(`
-        INSERT INTO user_profiles (account_id, first_name) VALUES (?, ?)
-        ON CONFLICT(account_id) DO UPDATE SET first_name = excluded.first_name
-      `).run(id, validatedProfile.firstName)
-      this.#database.prepare('DELETE FROM financial_priorities WHERE account_id = ?').run(id)
-      const insertPriority = this.#database.prepare(`
-        INSERT INTO financial_priorities (account_id, priority, position) VALUES (?, ?, ?)
-      `)
-      validatedProfile.priorities.forEach((priority, position) => {
-        insertPriority.run(id, priority, position)
-      })
+      replaceProfile(this.#database, id, validatedProfile)
       return validatedProfile
     })
   }
@@ -430,35 +496,19 @@ class AccountDatabase {
     const id = validateIdentifier(accountId, 'Account ID')
     const validatedPlans = validatePlans(plans)
     return withTransaction(this.#database, () => {
-      const account = this.#database.prepare('SELECT 1 FROM accounts WHERE id = ?').get(id)
-      if (!account) {
-        throw new Error('Cannot save paycheck plans for an unknown account.')
-      }
-      this.#database.prepare('DELETE FROM paycheck_plans WHERE account_id = ?').run(id)
-      const insertPlan = this.#database.prepare(`
-        INSERT INTO paycheck_plans (account_id, id, take_home_cents, payday, frequency)
-        VALUES (?, ?, ?, ?, ?)
-      `)
-      const insertAllocation = this.#database.prepare(`
-        INSERT INTO paycheck_allocations (
-          account_id, plan_id, id, position, category, name, amount_cents
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `)
-      for (const plan of validatedPlans) {
-        insertPlan.run(id, plan.id, plan.takeHomeCents, plan.payday, plan.frequency)
-        plan.allocations.forEach((allocation, position) => {
-          insertAllocation.run(
-            id,
-            plan.id,
-            allocation.id,
-            position,
-            allocation.category,
-            allocation.name,
-            allocation.amountCents,
-          )
-        })
-      }
+      replacePaycheckPlans(this.#database, id, validatedPlans)
       return validatedPlans
+    })
+  }
+
+  savePersonalData(accountId, profile, plans) {
+    const id = validateIdentifier(accountId, 'Account ID')
+    const validatedProfile = validateProfile(profile)
+    const validatedPlans = validatePlans(plans)
+    return withTransaction(this.#database, () => {
+      replaceProfile(this.#database, id, validatedProfile)
+      replacePaycheckPlans(this.#database, id, validatedPlans)
+      return { profile: validatedProfile, plans: validatedPlans }
     })
   }
 

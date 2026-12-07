@@ -1,8 +1,10 @@
-import { Check, Moon, Save, Sun, UserRound } from 'lucide-react'
+import { Check, Moon, Save, ShieldCheck, Sun, UserRound } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useState, type FormEvent } from 'react'
 import { FINANCIAL_PRIORITY_OPTIONS } from '../data/financialPriorities'
 import { getAvatarInitials, validateFirstName } from '../lib/onboarding'
+import { AccountMenu } from '../components/AccountMenu'
+import type { PublicAccount } from '../types/auth'
 import type { FinancialMode, Theme } from '../types/finance'
 import type { FinancialPriority, PersonalProfile } from '../types/profile'
 
@@ -12,6 +14,9 @@ interface SettingsPageProps {
   mode: FinancialMode
   profile: PersonalProfile
   onSaveProfile: (profile: PersonalProfile) => void
+  account: PublicAccount | null
+  saveStatus: 'saved' | 'saving' | 'error'
+  onLogout: () => Promise<void>
 }
 
 export function SettingsPage({
@@ -20,19 +25,28 @@ export function SettingsPage({
   mode,
   profile,
   onSaveProfile,
+  account,
+  saveStatus,
+  onLogout,
 }: SettingsPageProps) {
   const reduceMotion = useReducedMotion()
   const ThemeIcon = theme === 'dark' ? Moon : Sun
   const [firstName, setFirstName] = useState(profile.firstName)
   const [priorities, setPriorities] = useState<FinancialPriority[]>(profile.priorities)
   const [nameError, setNameError] = useState('')
-  const [saved, setSaved] = useState(false)
-
   const togglePriority = (priority: FinancialPriority) => {
-    setPriorities((current) => current.includes(priority)
-      ? current.filter((value) => value !== priority)
-      : [...current, priority])
-    setSaved(false)
+    const updatedPriorities = priorities.includes(priority)
+      ? priorities.filter((value) => value !== priority)
+      : [...priorities, priority]
+    setPriorities(updatedPriorities)
+    let nameToSave = profile.firstName
+    try {
+      nameToSave = validateFirstName(firstName)
+      setNameError('')
+    } catch (error) {
+      setNameError(error instanceof Error ? error.message : 'Enter a valid preferred name.')
+    }
+    onSaveProfile({ firstName: nameToSave, priorities: updatedPriorities })
   }
 
   const saveProfile = (event: FormEvent<HTMLFormElement>) => {
@@ -43,7 +57,6 @@ export function SettingsPage({
         priorities: [...priorities],
       })
       setNameError('')
-      setSaved(true)
     } catch (error) {
       setNameError(error instanceof Error ? error.message : 'Enter a valid preferred name.')
     }
@@ -91,6 +104,24 @@ export function SettingsPage({
           })}
         </div>
       </section>
+      {account && (
+        <section className="surface-card settings-card account-settings-card">
+          <div className="panel-heading">
+            <div>
+              <span className="panel-kicker">LOCAL ACCOUNT</span>
+              <h2>Account access</h2>
+            </div>
+            <ShieldCheck size={18} aria-hidden="true" />
+          </div>
+          <p>Signed in as {account.email}. Your account is stored on this device.</p>
+          <AccountMenu
+            account={account}
+            preferredName={profile.firstName}
+            onLogout={onLogout}
+            variant="settings"
+          />
+        </section>
+      )}
       {mode === 'personal' && (
         <section className="surface-card settings-card profile-settings-card">
           <div className="panel-heading">
@@ -100,7 +131,7 @@ export function SettingsPage({
             </div>
             <UserRound size={18} aria-hidden="true" />
           </div>
-          <p>Your name and priorities are private session preferences, not financial records.</p>
+          <p>Your profile and priorities are automatically saved to your local account.</p>
           <form className="profile-settings-form" onSubmit={saveProfile} noValidate>
             <div className="form-field">
               <label htmlFor="settings-first-name">
@@ -118,8 +149,13 @@ export function SettingsPage({
                   value={firstName}
                   onChange={(event) => {
                     setFirstName(event.target.value)
-                    setNameError('')
-                    setSaved(false)
+                    try {
+                      const validName = validateFirstName(event.target.value)
+                      setNameError('')
+                      onSaveProfile({ firstName: validName, priorities })
+                    } catch (error) {
+                      setNameError(error instanceof Error ? error.message : 'Enter a valid preferred name.')
+                    }
                   }}
                   aria-invalid={Boolean(nameError)}
                   aria-describedby={nameError ? 'settings-name-error' : 'settings-name-help'}
@@ -151,7 +187,12 @@ export function SettingsPage({
               </div>
             </fieldset>
             <div className="profile-settings-actions">
-              {saved && <span role="status">Profile updated for this session.</span>}
+              <span role="status" aria-live="polite">
+                {nameError && 'Correct the name field to save that change.'}
+                {!nameError && saveStatus === 'saving' && 'Saving changes…'}
+                {!nameError && saveStatus === 'saved' && 'All changes saved on this device.'}
+                {!nameError && saveStatus === 'error' && 'Could not save changes. Please try again.'}
+              </span>
               <button className="primary-button" type="submit">
                 <Save size={15} aria-hidden="true" />
                 Save profile
@@ -164,9 +205,9 @@ export function SettingsPage({
         <span className="panel-kicker">PRIVACY FIRST</span>
         <h2>Your information stays yours</h2>
         <p>
-          Demo Mode uses fictional information. Your personal name, priorities,
-          and paycheck plans remain in memory only for this session. Nothing
-          connects to a bank or leaves this app.
+          Demo Mode uses fictional information. Personal information is stored
+          locally in SQLite on this device and is not encrypted at rest. Nothing
+          connects to a bank or cloud service.
         </p>
       </section>
     </motion.div>

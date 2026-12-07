@@ -1,55 +1,117 @@
 # Finora AI
 
-Finora AI is a futuristic macOS desktop personal finance experience designed to
-make money feel clearer, calmer, and more in your control. This repository is
-the starting point for a public portfolio project and uses fictional data only.
+Finora AI is a macOS desktop personal finance experience designed to make money
+feel clearer, calmer, and more in your control. It contains a fictional Demo
+Mode and a separate, local-account Personal Mode. It does not connect to banks
+or external services.
 
 ## Project status
 
-**Implemented in this checkpoint**
+**Implemented**
 
-- A responsive Finora AI welcome screen
-- A React and TypeScript frontend scaffolded with Vite
-- Tailwind CSS v4 configured through its Vite plugin
-- Reduced-motion support for the animated brand mark
-- An Electron desktop shell with a secure renderer configuration
-- A macOS desktop window with a 1280 × 800 initial size
-- An interactive welcome screen and navigable finance workspace
-- A fictional financial overview with calculated balances, monthly summaries,
-  cash-flow and spending charts, recent transactions, savings goals, and an
-  insights preview
-- Demo transactions, accounts, and savings goals screens
-- Collapsible navigation and persistent light/dark themes
-- Separate Demo Mode and Personal Mode; personal mode begins with empty records
-- A guided three-step personal onboarding flow, with a separate Explore Demo path
-- Optional session-only preferred name and generated avatar initials
-- Optional paycheck setup using the same paycheck planner and validated cent calculations
-- Session-only financial priority preferences, editable in Personal Mode settings
-- Paycheck planning for weekly, biweekly, semimonthly, and monthly schedules
-- Integer-cent allocation editing, custom categories, pay-period navigation,
-  allocation charts, savings summaries, and over-budget warnings
-- Weekly and estimated monthly personal overview projections
-- A versioned SQLite account, profile, priority, and paycheck storage foundation
+- A responsive, branded welcome screen with account creation, sign-in, and
+  account-free Explore Demo options
+- A React and TypeScript frontend with an Electron desktop shell
+- Accessible account forms with password visibility controls, validation,
+  loading feedback, light mode, and reduced-motion support
+- Local account registration and sign-in using normalized email addresses and
+  scrypt password hashes
+- Main-process authentication sessions with login throttling and validated,
+  narrowly scoped renderer IPC
+- Separate fictional Demo Mode and authenticated Personal Mode
+- Personal onboarding for a preferred name, financial priorities, and optional
+  paycheck setup
+- Local persistence for profile details, priorities, paycheck schedules,
+  integer-cent allocations, custom categories, edits, and deletions
+- A serial save queue with saving, saved, and failed states
+- Paycheck planning for weekly, biweekly, semimonthly, and monthly schedules,
+  including allocation charts, summaries, and over-budget warnings
+- A responsive finance dashboard, demo accounts, transactions, savings goals,
+  and persistent light/dark theme preference
 
-**Planned for future checkpoints**
+**Planned**
 
 - Budget management and analytics pages
 - An AI Financial Copilot
-- Registration and sign-in screens, and connecting explicitly saved Personal Mode data to accounts
-- Completed personal transactions and account balance tracking
+- Personal transaction history and account balance tracking
 
-Demo Mode uses fictional information only. Personal Mode displays only data
-entered during the current app session; personal paycheck plans are held in
-React state and are cleared when the app closes. Personal names and financial
-priorities are also session-only preferences. Reopening onboarding preserves
-existing paycheck plans; profile and priority changes are managed in Settings.
-Personal Mode's current onboarding and paycheck flows remain session-only and
-are not automatically written to the new database. Nothing is sent to an
-external service or combined with fictional demo data. Personal Mode does not yet track completed
-transactions or account balances. Financial priorities are not funded savings
-goals or completed transactions.
-This project does not connect to real bank accounts or process credit card
-credentials.
+Financial priorities are preferences, not funded savings goals. Paycheck plans
+are intentions, not completed transactions or actual account balances.
+
+## Account workflows
+
+- **Create account:** Choose Get started / Create account from the welcome
+  screen, enter a preferred name, email, and password, then complete personal
+  onboarding. Passwords must be at least 12 characters.
+- **Log in:** Returning users sign in with their local email and password and
+  go directly to their saved Personal Mode dashboard.
+- **Explore Demo:** Open the fictional dashboard without creating or signing
+  into an account. Demo records are never written to personal account tables.
+- **Log out:** Use the dashboard avatar menu or Settings. Logging out invalidates
+  the in-memory Electron session and clears personal data from renderer state;
+  saved database records remain.
+- Accounts exist only on this device. There is no cloud authentication,
+  account synchronization, or password-recovery workflow. Closing and
+  restarting the app requires signing in again.
+
+Personal profile and paycheck edits are saved automatically. If a database
+write fails, Finora shows a save failure instead of reporting success. Onboarding
+can be revisited without adding a duplicate paycheck plan or replacing saved
+plans unless the user changes them.
+
+## Local storage and authentication architecture
+
+Electron stores the SQLite database at:
+
+```text
+app.getPath('userData')/finora.sqlite
+```
+
+The location is outside the repository and depends on the operating system and
+Electron app identity. On POSIX systems the database file is restricted to
+owner read/write permissions.
+
+Database access, password hashing, and account identity remain in Electron's
+main process. A small context-isolated preload bridge exposes only account
+registration, sign-in, session lookup, logout, and personal-data save
+operations. IPC handlers validate the sender frame and input shape. The main
+process holds the authenticated account ID and authorizes personal operations
+from that session; renderer-supplied account IDs are not accepted as
+authorization. Node integration remains disabled, context isolation and
+sandboxing remain enabled, and the renderer is not given database handles,
+SQL, password hashes, salts, filesystem access, or unrestricted IPC.
+
+Passwords are hashed in the main process with Node.js `crypto.scrypt`, a random
+16-byte salt, work factors `N=32768`, `r=8`, `p=1`, and a 64-byte derived key.
+Verification uses `timingSafeEqual`. Login failures are throttled to five
+attempts per normalized email in a 15-minute window. The throttle is
+in-memory and resets when the app process exits.
+
+SQLite stores account credentials, profile and priority records, paycheck
+plans, and integer-cent allocations. Validated writes use parameterized SQL
+and transactions. No passwords or financial values are logged or sent to
+external services. The theme preference is stored separately in localStorage;
+passwords and financial records are not.
+
+## Security limitations
+
+**The SQLite database is not encrypted at rest.** Filesystem permissions do
+not encrypt the database; anyone or any process with sufficient access to the
+user's files may read or copy it. This application does not provide
+production-grade financial data protection, hardware-backed key storage,
+encrypted backups, secure deletion, cloud recovery, or defense against a
+compromised operating-system account or malicious local process. Use fictional
+or non-sensitive information if this limitation is not acceptable.
+
+Passwords are needed in renderer memory while the user is entering or
+submitting them, and the current-process session remains active until logout
+or app exit. A compromised renderer while signed in could access information
+currently shown in the UI or invoke operations permitted to that active
+account. There is no automatic idle timeout or password reset flow.
+
+Demo Mode uses fictional information only. Personal Mode does not connect to
+real bank accounts, process card credentials, import transactions, or track
+actual balances.
 
 ## Technology
 
@@ -60,49 +122,7 @@ credentials.
 - Motion for React
 - Lucide React
 - Recharts
-- Vitest for calculation tests
-
-## Privacy and safety principles
-
-- Demo financial information will be fictional.
-- No real banking connections or credit card credentials are used.
-- No API keys or secrets are needed to run the frontend in this checkpoint.
-- Personal-mode paycheck information remains in memory for the current session.
-- Personal profile details and selected priorities remain in memory for the current session.
-- Development uses free, open-source tools.
-
-## Local database foundation
-
-The Electron main process initializes a versioned SQLite database at
-`app.getPath('userData')/finora.sqlite`, outside the repository. It uses
-Electron's built-in `node:sqlite` module; the installed Electron 45.6.1 runtime
-was verified to provide Node.js 24.23.0 and `DatabaseSync`. The host Node
-version is not used for the running desktop database. On POSIX systems the
-database file is restricted to owner read/write permissions.
-
-Schema migration version 1 defines accounts with unique normalized email
-addresses and scrypt credential parameters, user profiles and financial
-priorities, account-owned paycheck plans, and account-owned allocations.
-Monetary values are stored as integer cents. Repository methods validate
-inputs, use parameterized SQL, enforce foreign keys and account scoping, and
-perform updates transactionally. Passwords are hashed in the Electron main
-process using Node.js `crypto.scrypt` with a random 16-byte salt, work factors
-`N=32768`, `r=8`, `p=1`, and a 64-byte derived key; verification uses
-`timingSafeEqual`. Password hashes are never returned by account lookup
-methods.
-
-Database and password services are not exposed to the renderer; there is no
-preload bridge or login/registration UI in this checkpoint. The database is
-initialized, but existing session-only profile and paycheck state is not
-automatically saved. SQLite is **not encrypted at rest**; local database
-contents remain readable to processes with access to the user's files. This
-foundation does not add bank connections, external APIs, or completed
-transactions.
-
-The desktop app can still be developed with Node.js 20.19+ or 22.12+ as
-described above because its database runs on Electron's bundled runtime.
-Running the SQLite automated tests requires host Node.js 22.12+ because
-Node.js 20 does not include `node:sqlite`.
+- Vitest
 
 ## Run the desktop app locally
 
@@ -114,9 +134,7 @@ Open the repository root in VS Code, install the frontend dependencies once,
 then select **Finora AI: Run and Debug** in the Run and Debug sidebar and press
 **F5**. The launch configuration runs `npm run desktop:dev` from `frontend/`,
 starts Vite before Electron, and enables frontend hot reload. Stop the debug
-session with **Shift+F5**; this stops the development app and its Vite server.
-The Electron shell allows only one running app instance, preventing duplicate
-windows if the launch configuration is started again.
+session with **Shift+F5**.
 
 ```sh
 cd frontend
@@ -132,24 +150,24 @@ npm run desktop:dev
 ```
 
 `npm run desktop:dev` starts Vite on the loopback interface and opens Finora AI
-in an Electron window. The development server is stopped when the app exits.
+in an Electron window.
 
-To build the frontend and launch Electron against the built local files without
-a development server:
+To build the frontend and launch Electron against the built local files:
 
 ```sh
 npm run build
 npm run desktop
 ```
 
-Quality checks:
+Quality checks (run from `frontend/`):
 
 ```sh
 npm run lint
-npm run build
 npm run test
+npm run build
 ```
 
-The desktop shell loads production assets directly from the local build output,
-without a development server. Packaging and code signing are not part of this
+Running the SQLite automated tests requires host Node.js 22.12+ because Node.js
+20 does not include `node:sqlite`; the desktop database uses Electron's
+bundled Node.js runtime. Packaging and code signing are not part of this
 checkpoint.

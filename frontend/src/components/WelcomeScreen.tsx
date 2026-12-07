@@ -3,10 +3,11 @@ import { motion, useReducedMotion } from 'motion/react'
 
 interface WelcomeScreenProps {
   onGetStarted: () => void
+  onLogIn: () => void
   onExploreDemo: () => void
 }
 
-export function WelcomeScreen({ onGetStarted, onExploreDemo }: WelcomeScreenProps) {
+export function WelcomeScreen({ onGetStarted, onLogIn, onExploreDemo }: WelcomeScreenProps) {
   const reduceMotion = useReducedMotion()
 
   return (
@@ -60,8 +61,11 @@ export function WelcomeScreen({ onGetStarted, onExploreDemo }: WelcomeScreenProp
               whileTap={reduceMotion ? undefined : { scale: 0.98 }}
               transition={{ duration: reduceMotion ? 0 : 0.18 }}
             >
-              Get started <ArrowRight size={17} aria-hidden="true" />
+              Get started / Create account <ArrowRight size={17} aria-hidden="true" />
             </motion.button>
+            <button className="login-welcome-button" type="button" onClick={onLogIn}>
+              Log in
+            </button>
             <button className="explore-demo-button" type="button" onClick={onExploreDemo}>
               Explore Demo
             </button>
@@ -70,7 +74,7 @@ export function WelcomeScreen({ onGetStarted, onExploreDemo }: WelcomeScreenProp
             <span className="preview-pill-icon">
               <LockKeyhole size={15} aria-hidden="true" />
             </span>
-            <span>Private by design. Built with fictional demo data.</span>
+            <span>Local accounts · fictional demo data.</span>
           </div>
         </div>
 

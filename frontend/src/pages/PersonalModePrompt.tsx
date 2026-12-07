@@ -22,14 +22,14 @@ export function PersonalModePrompt({ onSwitch }: PersonalModePromptProps) {
         <h2>Plan with your own numbers</h2>
         <p>
           Paycheck Planner is separate from the fictional demo dashboard. Switch
-          to Personal Mode to start with a clean, empty personal workspace.
+          to a local account to create a private Personal Mode workspace.
         </p>
         <div className="placeholder-divider" />
         <div className="placeholder-foot">
-          <span>Your personal details stay in memory for this session only.</span>
+          <span>Personal information is saved on this device and is not encrypted at rest.</span>
         </div>
         <button className="primary-button personal-empty-action" type="button" onClick={onSwitch}>
-          Switch to Personal Mode <ArrowRight size={15} aria-hidden="true" />
+          Sign in or create account <ArrowRight size={15} aria-hidden="true" />
         </button>
       </section>
     </motion.div>

@@ -46,8 +46,7 @@ describe('account database', () => {
         },
       ],
     }]
-    store.saveProfile(account.id, profile)
-    store.savePaycheckPlans(account.id, plans)
+    store.savePersonalData(account.id, profile, plans)
     store.close()
     store = openAccountDatabase(databasePath)
 

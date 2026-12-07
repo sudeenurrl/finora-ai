@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import { AuthScreen, type AuthMode } from './components/AuthScreen'
 import { DashboardHeader } from './components/DashboardHeader'
 import { OnboardingFlow } from './components/OnboardingFlow'
 import { Sidebar } from './components/Sidebar'
@@ -12,6 +13,7 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TransactionsPage } from './pages/TransactionsPage'
+import type { AuthSession, PublicAccount } from './types/auth'
 import type { FinancialMode, PageId, Theme } from './types/finance'
 import type { PaycheckPlan } from './types/paycheck'
 import type { PersonalProfile } from './types/profile'
@@ -20,6 +22,12 @@ import { PersonalModePrompt } from './pages/PersonalModePrompt'
 import { PersonalOverviewPage } from './pages/PersonalOverviewPage'
 import { PersonalEmptyPage } from './pages/PersonalEmptyPage'
 import { getAvatarInitials } from './lib/onboarding'
+import {
+  createPersonalSaveQueue,
+  type PersonalSaveQueue,
+} from './lib/personalPersistence'
+
+type SaveStatus = 'saved' | 'saving' | 'error'
 
 function getSavedTheme(): Theme {
   const savedTheme = localStorage.getItem('finora-theme')
@@ -28,16 +36,34 @@ function getSavedTheme(): Theme {
 
 function App() {
   const [theme, setTheme] = useState<Theme>(getSavedTheme)
+  const [authReady, setAuthReady] = useState(false)
   const [started, setStarted] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null)
+  const [authLoadError, setAuthLoadError] = useState('')
   const [activePage, setActivePage] = useState<PageId>('overview')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [dataMode, setDataMode] = useState<FinancialMode>('demo')
+  const [account, setAccount] = useState<PublicAccount | null>(null)
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved')
   const [paycheckPlans, setPaycheckPlans] = useState<PaycheckPlan[]>([])
   const [personalProfile, setPersonalProfile] = useState<PersonalProfile>({
     firstName: '',
     priorities: [],
   })
+  const accountRef = useRef<PublicAccount | null>(null)
+  const sessionTokenRef = useRef<string | null>(null)
+  const profileRef = useRef(personalProfile)
+  const plansRef = useRef(paycheckPlans)
+  const [persistenceQueue] = useState<PersonalSaveQueue>(() =>
+    createPersonalSaveQueue(
+      async (token, data) => {
+        if (!window.finora) throw new Error('The local database is unavailable.')
+        await window.finora.savePersonalData(token, data)
+      },
+      setSaveStatus,
+    ),
+  )
   const reduceMotion = useReducedMotion()
 
   useEffect(() => {
@@ -45,49 +71,173 @@ function App() {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
+  const invalidatePendingWrites = useCallback(() => {
+    persistenceQueue.invalidate()
+  }, [persistenceQueue])
+
+  const activateSession = useCallback((session: AuthSession) => {
+    invalidatePendingWrites()
+    accountRef.current = session.account
+    sessionTokenRef.current = session.sessionToken
+    profileRef.current = session.profile
+    plansRef.current = session.plans
+    setAccount(session.account)
+    setPersonalProfile(session.profile)
+    setPaycheckPlans(session.plans)
+    setSaveStatus('saved')
+  }, [invalidatePendingWrites])
+
+  useEffect(() => {
+    let active = true
+    const restoreCurrentProcessSession = async () => {
+      try {
+        const savedSession = await window.finora?.getSession()
+        if (active && savedSession) {
+          activateSession(savedSession)
+          setDataMode('personal')
+          setActivePage('overview')
+          setStarted(true)
+        }
+      } catch {
+        if (active) {
+          setAuthLoadError('Unable to access the local account store. Please try again or choose Explore Demo.')
+          setAuthMode('login')
+        }
+      } finally {
+        if (active) setAuthReady(true)
+      }
+    }
+
+    void restoreCurrentProcessSession()
+    return () => {
+      active = false
+    }
+  }, [activateSession])
+
+  const queuePersonalSave = useCallback((profile: PersonalProfile, plans: PaycheckPlan[]) => {
+    const token = sessionTokenRef.current
+    if (!token || !window.finora) return
+    void persistenceQueue.enqueue(token, { profile, plans })
+  }, [persistenceQueue])
+
+  const commitProfile = useCallback((profile: PersonalProfile) => {
+    profileRef.current = profile
+    setPersonalProfile(profile)
+    queuePersonalSave(profile, plansRef.current)
+  }, [queuePersonalSave])
+
+  const commitPlans = useCallback((plans: PaycheckPlan[]) => {
+    plansRef.current = plans
+    setPaycheckPlans(plans)
+    queuePersonalSave(profileRef.current, plans)
+  }, [queuePersonalSave])
+
+  const savePaycheckPlan = (plan: PaycheckPlan) => {
+    const exists = plansRef.current.some((existing) => existing.id === plan.id)
+    const nextPlans = exists
+      ? plansRef.current.map((existing) => existing.id === plan.id ? plan : existing)
+      : [...plansRef.current, plan]
+    commitPlans(nextPlans)
+  }
+
+  const updatePaycheckPlan = (plan: PaycheckPlan) => {
+    commitPlans(plansRef.current.map((existing) => existing.id === plan.id ? plan : existing))
+  }
+
+  const deletePaycheckPlan = (planId: string) => {
+    commitPlans(plansRef.current.filter((plan) => plan.id !== planId))
+  }
+
+  const completePersonalOnboarding = async (
+    profile: PersonalProfile,
+    plans: PaycheckPlan[],
+  ) => {
+    const token = sessionTokenRef.current
+    if (!token || !window.finora) {
+      throw new Error('You must sign in before saving personal information.')
+    }
+
+    persistenceQueue.invalidate()
+    setSaveStatus('saving')
+    try {
+      await window.finora.savePersonalData(token, { profile, plans })
+      if (sessionTokenRef.current !== token) {
+        throw new Error('Your sign-in changed before the information could be saved.')
+      }
+      profileRef.current = profile
+      plansRef.current = plans
+      setPersonalProfile(profile)
+      setPaycheckPlans(plans)
+      setSaveStatus('saved')
+      setDataMode('personal')
+      setActivePage('overview')
+      setShowOnboarding(false)
+      setStarted(true)
+    } catch (error) {
+      setSaveStatus('error')
+      throw error
+    }
+  }
+
+  const handleAuthenticated = async (session: AuthSession, isNewAccount: boolean) => {
+    activateSession(session)
+    setAuthLoadError('')
+    setDataMode('personal')
+    setActivePage('overview')
+    setAuthMode(null)
+    if (isNewAccount) {
+      setShowOnboarding(true)
+      setStarted(false)
+    } else {
+      setShowOnboarding(false)
+      setStarted(true)
+    }
+  }
+
+  const logout = async () => {
+    const token = sessionTokenRef.current
+    if (!token || !window.finora) {
+      throw new Error('No active account session is available.')
+    }
+    await window.finora.logout(token)
+    invalidatePendingWrites()
+    accountRef.current = null
+    sessionTokenRef.current = null
+    profileRef.current = { firstName: '', priorities: [] }
+    plansRef.current = []
+    setAccount(null)
+    setPersonalProfile(profileRef.current)
+    setPaycheckPlans([])
+    setSaveStatus('saved')
+    setDataMode('demo')
+    setActivePage('overview')
+    setShowOnboarding(false)
+    setAuthMode(null)
+    setStarted(false)
+  }
+
   const toggleTheme = () => {
     setTheme((currentTheme) => currentTheme === 'dark' ? 'light' : 'dark')
   }
 
-  const savePaycheckPlan = (plan: PaycheckPlan) => {
-    setPaycheckPlans((plans) => {
-      const exists = plans.some((existing) => existing.id === plan.id)
-      return exists
-        ? plans.map((existing) => existing.id === plan.id ? plan : existing)
-        : [...plans, plan]
-    })
-  }
-
-  const updatePaycheckPlan = (plan: PaycheckPlan) => {
-    setPaycheckPlans((plans) =>
-      plans.map((existing) => existing.id === plan.id ? plan : existing),
-    )
-  }
-
-  const deletePaycheckPlan = (planId: string) => {
-    setPaycheckPlans((plans) => plans.filter((plan) => plan.id !== planId))
-  }
-
-  const completePersonalOnboarding = (
-    profile: PersonalProfile,
-    plans: PaycheckPlan[],
-  ) => {
-    setPersonalProfile(profile)
-    setPaycheckPlans(plans)
-    setDataMode('personal')
-    setActivePage('overview')
-    setShowOnboarding(false)
-    setStarted(true)
+  const requestPersonalMode = () => {
+    if (accountRef.current) {
+      setDataMode('personal')
+      return
+    }
+    setAuthMode('login')
+    setStarted(false)
   }
 
   const renderPage = () => {
-    if (dataMode === 'personal') {
+    if (dataMode === 'personal' && account) {
       switch (activePage) {
         case 'overview':
           return (
             <PersonalOverviewPage
               plans={paycheckPlans}
               profile={personalProfile}
+              saveStatus={saveStatus}
               onAddPaycheck={() => setActivePage('paycheck-planner')}
               onEditProfile={() => setActivePage('settings')}
             />
@@ -96,6 +246,7 @@ function App() {
           return (
             <PaycheckPlannerPage
               plans={paycheckPlans}
+              saveStatus={saveStatus}
               onSavePlan={savePaycheckPlan}
               onUpdatePlan={updatePaycheckPlan}
               onDeletePlan={deletePaycheckPlan}
@@ -108,7 +259,10 @@ function App() {
               onToggleTheme={toggleTheme}
               mode={dataMode}
               profile={personalProfile}
-              onSaveProfile={setPersonalProfile}
+              onSaveProfile={commitProfile}
+              account={account}
+              saveStatus={saveStatus}
+              onLogout={logout}
             />
           )
         default:
@@ -125,9 +279,7 @@ function App() {
       case 'overview':
         return <OverviewPage onNavigate={setActivePage} />
       case 'paycheck-planner':
-        return (
-          <PersonalModePrompt onSwitch={() => setDataMode('personal')} />
-        )
+        return <PersonalModePrompt onSwitch={requestPersonalMode} />
       case 'transactions':
         return <TransactionsPage />
       case 'accounts':
@@ -141,7 +293,10 @@ function App() {
             onToggleTheme={toggleTheme}
             mode={dataMode}
             profile={personalProfile}
-            onSaveProfile={setPersonalProfile}
+            onSaveProfile={commitProfile}
+            account={account}
+            saveStatus={saveStatus}
+            onLogout={logout}
           />
         )
       default: {
@@ -151,25 +306,58 @@ function App() {
     }
   }
 
+  const beginRegistration = () => {
+    if (accountRef.current) {
+      setShowOnboarding(true)
+      return
+    }
+    setAuthMode('register')
+  }
+
+  if (!authReady) {
+    return <div className="app-loading" role="status">Opening your local workspace…</div>
+  }
+
   return (
     <div className={`app-root theme-${theme}`}>
       <AnimatePresence mode="wait" initial={false}>
         {!started ? (
-          showOnboarding ? (
+          showOnboarding && account ? (
             <OnboardingFlow
               key="onboarding"
               initialProfile={personalProfile}
               existingPlans={paycheckPlans}
               onComplete={completePersonalOnboarding}
-              onCancel={() => setShowOnboarding(false)}
+              onCancel={() => {
+                setShowOnboarding(false)
+                setStarted(true)
+              }}
+            />
+          ) : authMode ? (
+            <AuthScreen
+              key={`auth-${authMode}`}
+              mode={authMode}
+              available={Boolean(window.finora)}
+              initialError={authLoadError}
+              onModeChange={setAuthMode}
+              onBack={() => {
+                setAuthMode(null)
+                setAuthLoadError('')
+              }}
+              onAuthenticated={handleAuthenticated}
             />
           ) : (
             <WelcomeScreen
               key="welcome"
-              onGetStarted={() => setShowOnboarding(true)}
+              onGetStarted={beginRegistration}
+              onLogIn={() => {
+                setAuthLoadError('')
+                setAuthMode('login')
+              }}
               onExploreDemo={() => {
                 setDataMode('demo')
                 setActivePage('overview')
+                setShowOnboarding(false)
                 setStarted(true)
               }}
             />
@@ -192,6 +380,7 @@ function App() {
               onToggleTheme={toggleTheme}
               onReturnHome={() => {
                 setShowOnboarding(false)
+                setAuthMode(null)
                 setStarted(false)
               }}
             />
@@ -200,10 +389,20 @@ function App() {
                 activePage={activePage}
                 dataMode={dataMode}
                 theme={theme}
-                onModeChange={setDataMode}
+                onModeChange={(mode) => {
+                  if (mode === 'personal' && !accountRef.current) {
+                    setAuthMode('login')
+                    setStarted(false)
+                    return
+                  }
+                  setDataMode(mode)
+                }}
                 personalName={personalProfile.firstName}
                 personalInitials={getAvatarInitials(personalProfile.firstName)}
+                account={account}
+                saveStatus={saveStatus}
                 onToggleTheme={toggleTheme}
+                onLogout={logout}
               />
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
