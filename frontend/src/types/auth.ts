@@ -1,5 +1,6 @@
 import type { PaycheckPlan } from './paycheck'
 import type { PersonalProfile } from './profile'
+import type { FinancialAccount, FinancialAccountInput } from './financialAccount'
 
 export interface PublicAccount {
   email: string
@@ -11,6 +12,7 @@ export interface AuthSession {
   account: PublicAccount
   profile: PersonalProfile
   plans: PaycheckPlan[]
+  financialAccounts: FinancialAccount[]
 }
 
 export interface PersonalData {
@@ -28,6 +30,19 @@ export interface FinoraApi {
   getSession(): Promise<AuthSession | null>
   logout(sessionToken: string): Promise<void>
   savePersonalData(sessionToken: string, data: PersonalData): Promise<void>
+  createFinancialAccount(
+    sessionToken: string,
+    input: FinancialAccountInput,
+  ): Promise<FinancialAccount[]>
+  updateFinancialAccount(
+    sessionToken: string,
+    accountId: string,
+    input: FinancialAccountInput,
+  ): Promise<FinancialAccount[]>
+  deleteFinancialAccount(
+    sessionToken: string,
+    accountId: string,
+  ): Promise<FinancialAccount[]>
 }
 
 declare global {

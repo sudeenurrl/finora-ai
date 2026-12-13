@@ -7,6 +7,9 @@ const CHANNELS = {
   getSession: 'finora:auth:get-session',
   logout: 'finora:auth:logout',
   savePersonalData: 'finora:personal:save',
+  createFinancialAccount: 'finora:personal:accounts:create',
+  updateFinancialAccount: 'finora:personal:accounts:update',
+  deleteFinancialAccount: 'finora:personal:accounts:delete',
 }
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const MAX_LOGIN_ATTEMPTS = 5
@@ -117,6 +120,7 @@ function registerAuthIpc({
       },
       profile: database.getProfile(accountId) ?? { firstName: '', priorities: [] },
       plans: database.getPaycheckPlans(accountId),
+      financialAccounts: database.getFinancialAccounts(accountId),
     }
   }
 
@@ -206,6 +210,48 @@ function registerAuthIpc({
     const activeSession = requireSession(input.sessionToken)
     database.savePersonalData(activeSession.accountId, input.profile, input.plans)
   })
+
+  handle(
+    CHANNELS.createFinancialAccount,
+    'Could not create the account. Please try again.',
+    (_event, input) => {
+      validateKeys(input, ['sessionToken', 'account'], 'Account creation')
+      const activeSession = requireSession(input.sessionToken)
+      database.createFinancialAccount(activeSession.accountId, input.account)
+      return database.getFinancialAccounts(activeSession.accountId)
+    },
+  )
+
+  handle(
+    CHANNELS.updateFinancialAccount,
+    'Could not update the account. Please try again.',
+    (_event, input) => {
+      validateKeys(input, ['sessionToken', 'accountId', 'account'], 'Account update')
+      const activeSession = requireSession(input.sessionToken)
+      const updated = database.updateFinancialAccount(
+        activeSession.accountId,
+        input.accountId,
+        input.account,
+      )
+      if (!updated) {
+        throw new PublicError('That financial account could not be found.')
+      }
+      return database.getFinancialAccounts(activeSession.accountId)
+    },
+  )
+
+  handle(
+    CHANNELS.deleteFinancialAccount,
+    'Could not delete the account. Please try again.',
+    (_event, input) => {
+      validateKeys(input, ['sessionToken', 'accountId'], 'Account deletion')
+      const activeSession = requireSession(input.sessionToken)
+      if (!database.deleteFinancialAccount(activeSession.accountId, input.accountId)) {
+        throw new PublicError('That financial account could not be found.')
+      }
+      return database.getFinancialAccounts(activeSession.accountId)
+    },
+  )
 
   return () => {
     for (const channel of Object.values(CHANNELS)) {

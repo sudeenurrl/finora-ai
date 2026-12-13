@@ -60,6 +60,129 @@ describe('account database', () => {
     await expect(store.verifyPassword(account.id, 'incorrect password')).resolves.toBe(false)
   })
 
+  it('migrates version-one databases without changing saved account or paycheck data', async () => {
+    const account = await store.createAccount({
+      email: 'migration@example.test',
+      password: TEST_PASSWORD,
+    })
+    const profile = { firstName: 'Morgan', priorities: ['grow-savings'] }
+    const plans = [{
+      id: 'existing-plan',
+      takeHomeCents: 320_000,
+      payday: '2026-12-01',
+      frequency: 'monthly',
+      allocations: [],
+    }]
+    store.savePersonalData(account.id, profile, plans)
+    store.close()
+
+    const legacyDatabase = new DatabaseSync(databasePath)
+    legacyDatabase.exec(`
+      DROP TABLE personal_financial_accounts;
+      PRAGMA user_version = 1;
+    `)
+    legacyDatabase.close()
+    store = openAccountDatabase(databasePath)
+
+    expect(store.getProfile(account.id)).toEqual(profile)
+    expect(store.getPaycheckPlans(account.id)).toEqual(plans)
+    expect(store.getFinancialAccounts(account.id)).toEqual([])
+    const migratedDatabase = new DatabaseSync(databasePath)
+    expect(migratedDatabase.prepare('PRAGMA user_version').get().user_version).toBe(2)
+    migratedDatabase.close()
+  })
+
+  it('creates, edits, deletes, and restores personal financial accounts', async () => {
+    const owner = await store.createAccount({
+      email: 'financial-accounts@example.test',
+      password: TEST_PASSWORD,
+    })
+    const inputAccounts = [
+      { name: 'Everyday', type: 'checking', balanceCents: 125_500 },
+      { name: 'Rainy Day', type: 'savings', balanceCents: 500_000 },
+      { name: 'Wallet', type: 'cash', balanceCents: 2_500 },
+      { name: 'Travel Card', type: 'credit-card', balanceCents: 45_000 },
+      { name: 'Index Fund', type: 'investment', balanceCents: 980_000 },
+    ]
+    const created = inputAccounts.map((input) =>
+      store.createFinancialAccount(owner.id, input),
+    )
+    expect(new Set(created.map(({ id }) => id)).size).toBe(inputAccounts.length)
+    expect(created[0]).toMatchObject({
+      ...inputAccounts[0],
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    })
+
+    const updated = store.updateFinancialAccount(owner.id, created[0].id, {
+      name: 'Everyday overdraft',
+      type: 'checking',
+      balanceCents: -12_345,
+    })
+    expect(updated).toMatchObject({
+      id: created[0].id,
+      name: 'Everyday overdraft',
+      type: 'checking',
+      balanceCents: -12_345,
+      createdAt: created[0].createdAt,
+    })
+    expect(updated?.updatedAt).toBeTruthy()
+    store.close()
+    store = openAccountDatabase(databasePath)
+
+    const expectedAccounts = [
+      updated,
+      ...created.slice(1),
+    ].sort((first, second) =>
+      first.createdAt.localeCompare(second.createdAt) || first.id.localeCompare(second.id),
+    )
+    expect(store.getFinancialAccounts(owner.id)).toEqual(expectedAccounts)
+    expect(store.deleteFinancialAccount(owner.id, created[1].id)).toBe(true)
+    expect(store.deleteFinancialAccount(owner.id, created[1].id)).toBe(false)
+    expect(store.getFinancialAccounts(owner.id)).toHaveLength(4)
+  })
+
+  it('keeps financial accounts private to their owner', async () => {
+    const first = await store.createAccount({
+      email: 'first-financial@example.test',
+      password: TEST_PASSWORD,
+    })
+    const second = await store.createAccount({
+      email: 'second-financial@example.test',
+      password: TEST_PASSWORD,
+    })
+    const financialAccount = store.createFinancialAccount(first.id, {
+      name: 'Checking',
+      type: 'checking',
+      balanceCents: 25_000,
+    })
+
+    expect(store.getFinancialAccounts(second.id)).toEqual([])
+    expect(store.updateFinancialAccount(second.id, financialAccount.id, {
+      name: 'Stolen',
+      type: 'cash',
+      balanceCents: 1,
+    })).toBeNull()
+    expect(store.deleteFinancialAccount(second.id, financialAccount.id)).toBe(false)
+    expect(store.getFinancialAccounts(first.id)).toEqual([financialAccount])
+  })
+
+  it('rejects invalid financial account names, types, and balances', async () => {
+    const owner = await store.createAccount({
+      email: 'invalid-financial@example.test',
+      password: TEST_PASSWORD,
+    })
+    for (const invalidInput of [
+      { name: '   ', type: 'checking', balanceCents: 100 },
+      { name: 'A'.repeat(61), type: 'checking', balanceCents: 100 },
+      { name: 'Account', type: 'crypto', balanceCents: 100 },
+      { name: 'Account', type: 'checking', balanceCents: 1.5 },
+      { name: 'Account', type: 'checking', balanceCents: 10_000_000_000 },
+    ]) {
+      expect(() => store.createFinancialAccount(owner.id, invalidInput)).toThrow()
+    }
+  })
+
   it('normalizes email addresses and rejects duplicate accounts', async () => {
     const account = await store.createAccount({
       email: ' Person@example.test ',

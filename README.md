@@ -23,6 +23,12 @@ or external services.
   paycheck setup
 - Local persistence for profile details, priorities, paycheck schedules,
   integer-cent allocations, custom categories, edits, and deletions
+- Persistent, user-owned checking, savings, cash, credit-card, and investment
+  accounts with manually entered integer-cent balances
+- Personal account summaries for assets, liabilities, and net worth, including
+  clearly defined overdraft and credit-card overpayment handling
+- A Personal Overview account-balance section that distinguishes recorded
+  balances from paycheck projections and planned savings
 - A serial save queue with saving, saved, and failed states
 - Paycheck planning for weekly, biweekly, semimonthly, and monthly schedules,
   including allocation charts, summaries, and over-budget warnings
@@ -33,7 +39,7 @@ or external services.
 
 - Budget management and analytics pages
 - An AI Financial Copilot
-- Personal transaction history and account balance tracking
+- Personal transaction history and automatic balance updates
 
 Financial priorities are preferences, not funded savings goals. Paycheck plans
 are intentions, not completed transactions or actual account balances.
@@ -50,6 +56,10 @@ are intentions, not completed transactions or actual account balances.
 - **Log out:** Use the dashboard avatar menu or Settings. Logging out invalidates
   the in-memory Electron session and clears personal data from renderer state;
   saved database records remain.
+- **Manage personal accounts:** In Personal Mode, open Accounts to add, edit,
+  or delete an account and manually record its current balance. The Personal
+  Overview summarizes those records; it never includes paycheck projections
+  or planned allocations in actual account balances.
 - Accounts exist only on this device. There is no cloud authentication,
   account synchronization, or password-recovery workflow. Closing and
   restarting the app requires signing in again.
@@ -74,12 +84,17 @@ owner read/write permissions.
 Database access, password hashing, and account identity remain in Electron's
 main process. A small context-isolated preload bridge exposes only account
 registration, sign-in, session lookup, logout, and personal-data save
-operations. IPC handlers validate the sender frame and input shape. The main
+operations plus narrowly scoped personal financial-account create, update,
+and delete operations. Account reads are returned only as part of the
+authenticated session or the result of an account mutation. IPC handlers
+validate the sender frame and input shape. The main
 process holds the authenticated account ID and authorizes personal operations
-from that session; renderer-supplied account IDs are not accepted as
-authorization. Node integration remains disabled, context isolation and
-sandboxing remain enabled, and the renderer is not given database handles,
-SQL, password hashes, salts, filesystem access, or unrestricted IPC.
+from that session. Renderer-supplied owner IDs are never used for
+authorization; a financial-account item ID is accepted only as the target of an
+operation already scoped to the authenticated owner. Node integration remains
+disabled, context isolation and sandboxing remain enabled, and the renderer is
+not given database handles, SQL, password hashes, salts, filesystem access, or
+unrestricted IPC.
 
 Passwords are hashed in the main process with Node.js `crypto.scrypt`, a random
 16-byte salt, work factors `N=32768`, `r=8`, `p=1`, and a 64-byte derived key.
@@ -88,10 +103,23 @@ attempts per normalized email in a 15-minute window. The throttle is
 in-memory and resets when the app process exits.
 
 SQLite stores account credentials, profile and priority records, paycheck
-plans, and integer-cent allocations. Validated writes use parameterized SQL
-and transactions. No passwords or financial values are logged or sent to
-external services. The theme preference is stored separately in localStorage;
-passwords and financial records are not.
+plans, integer-cent allocations, and manually maintained personal financial
+accounts. A versioned additive migration creates the financial-account table
+without changing existing profile, priority, or paycheck information. Each
+financial-account record is associated with its local account and has a
+unique ID, name, type, signed balance in integer cents, and creation/update
+timestamps. Database queries scope account reads and mutations to the
+authenticated owner. Account writes use validated, parameterized SQL.
+
+Asset-type balances above zero count as assets; negative balances on checking,
+savings, cash, or investment accounts count as liabilities. Positive
+credit-card balances count as liabilities, while negative credit-card
+balances (overpayments) count as assets. Net worth is assets minus liabilities.
+No projected income, planned savings, or budget allocation is included.
+
+No passwords or financial values are logged or sent to external services. The
+theme preference is stored separately in localStorage; passwords and financial
+records are not.
 
 ## Security limitations
 
@@ -109,9 +137,11 @@ or app exit. A compromised renderer while signed in could access information
 currently shown in the UI or invoke operations permitted to that active
 account. There is no automatic idle timeout or password reset flow.
 
-Demo Mode uses fictional information only. Personal Mode does not connect to
-real bank accounts, process card credentials, import transactions, or track
-actual balances.
+Demo Mode uses fictional information only and cannot read or modify personal
+records. Personal Mode does not connect to real banks, process card
+credentials, or import transactions. Account balances are manually entered
+and maintained by the user; transactions and automatic balance changes are
+not implemented.
 
 ## Technology
 

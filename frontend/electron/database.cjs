@@ -4,9 +4,11 @@ const { DatabaseSync } = require('node:sqlite')
 const { randomUUID } = require('node:crypto')
 const { hashPassword, verifyPassword } = require('./passwords.cjs')
 
-const DATABASE_VERSION = 1
+const DATABASE_VERSION = 2
 const MAX_AMOUNT_CENTS = 9_999_999_999
 const MAX_ALLOCATIONS = 25
+const MAX_FINANCIAL_ACCOUNT_BALANCE_CENTS = 9_999_999_999
+const MAX_FINANCIAL_ACCOUNT_NAME_LENGTH = 60
 const VALID_PRIORITIES = new Set([
   'emergency-fund',
   'pay-off-debt',
@@ -29,6 +31,15 @@ const FIRST_NAME_PATTERN = /^[\p{L}\p{M}]+(?:[ '’-][\p{L}\p{M}]+)*$/u
 const CATEGORY_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} &'’-]{0,29}$/u
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u
+const FINANCIAL_ACCOUNT_NAME_PATTERN =
+  /^[\p{L}\p{N}][\p{L}\p{N} &'’().-]{0,59}$/u
+const FINANCIAL_ACCOUNT_TYPES = new Set([
+  'checking',
+  'savings',
+  'cash',
+  'credit-card',
+  'investment',
+])
 
 function withTransaction(database, operation) {
   database.exec('BEGIN IMMEDIATE')
@@ -50,7 +61,7 @@ function withTransaction(database, operation) {
 }
 
 function migrate(database) {
-  const { user_version: version } = database.prepare('PRAGMA user_version').get()
+  let { user_version: version } = database.prepare('PRAGMA user_version').get()
   if (version > DATABASE_VERSION) {
     throw new Error(`Database version ${version} is newer than supported version ${DATABASE_VERSION}.`)
   }
@@ -58,8 +69,9 @@ function migrate(database) {
     return
   }
 
-  withTransaction(database, () => {
-    database.exec(`
+  if (version === 0) {
+    withTransaction(database, () => {
+      database.exec(`
       CREATE TABLE accounts (
         id TEXT PRIMARY KEY NOT NULL,
         email TEXT NOT NULL,
@@ -140,9 +152,39 @@ function migrate(database) {
           REFERENCES paycheck_plans(account_id, id) ON DELETE CASCADE
       );
 
-      PRAGMA user_version = ${DATABASE_VERSION};
-    `)
-  })
+        PRAGMA user_version = 1;
+      `)
+    })
+    version = 1
+  }
+
+  if (version === 1) {
+    withTransaction(database, () => {
+      database.exec(`
+        CREATE TABLE personal_financial_accounts (
+          id TEXT PRIMARY KEY NOT NULL,
+          account_id TEXT NOT NULL,
+          name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND ${MAX_FINANCIAL_ACCOUNT_NAME_LENGTH}),
+          account_type TEXT NOT NULL CHECK (
+            account_type IN ('checking', 'savings', 'cash', 'credit-card', 'investment')
+          ),
+          balance_cents INTEGER NOT NULL CHECK (
+            typeof(balance_cents) = 'integer'
+            AND balance_cents BETWEEN -${MAX_FINANCIAL_ACCOUNT_BALANCE_CENTS}
+              AND ${MAX_FINANCIAL_ACCOUNT_BALANCE_CENTS}
+          ),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX personal_financial_accounts_owner_idx
+          ON personal_financial_accounts(account_id, created_at, id);
+
+        PRAGMA user_version = 2;
+      `)
+    })
+  }
 }
 
 function validateIdentifier(value, label) {
@@ -172,6 +214,45 @@ function validateObjectKeys(value, expectedKeys, label) {
     actualKeys.some((key, index) => key !== allowedKeys[index])
   ) {
     throw new TypeError(`${label} has an invalid shape.`)
+  }
+}
+
+function validateFinancialAccountInput(input) {
+  validateObjectKeys(input, ['name', 'type', 'balanceCents'], 'Financial account')
+  if (typeof input.name !== 'string') {
+    throw new TypeError('Account name must be a string.')
+  }
+  const name = input.name.trim()
+  if (
+    name.length > MAX_FINANCIAL_ACCOUNT_NAME_LENGTH ||
+    !FINANCIAL_ACCOUNT_NAME_PATTERN.test(name)
+  ) {
+    throw new TypeError('Use a name of 1 to 60 letters, numbers, spaces, or basic punctuation.')
+  }
+  if (typeof input.type !== 'string' || !FINANCIAL_ACCOUNT_TYPES.has(input.type)) {
+    throw new TypeError('Choose a supported financial account type.')
+  }
+  if (
+    !Number.isSafeInteger(input.balanceCents) ||
+    Math.abs(input.balanceCents) > MAX_FINANCIAL_ACCOUNT_BALANCE_CENTS
+  ) {
+    throw new TypeError('Account balance must be a whole-cent amount within the supported limit.')
+  }
+  return {
+    name,
+    type: input.type,
+    balanceCents: input.balanceCents,
+  }
+}
+
+function toFinancialAccount(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.account_type,
+    balanceCents: row.balance_cents,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   }
 }
 
@@ -545,6 +626,85 @@ class AccountDatabase {
       frequency: plan.frequency,
       allocations: allocationsByPlan.get(plan.id) ?? [],
     }))
+  }
+
+  getFinancialAccounts(accountId) {
+    const id = validateIdentifier(accountId, 'Account ID')
+    return this.#database.prepare(`
+      SELECT id, name, account_type, balance_cents, created_at, updated_at
+      FROM personal_financial_accounts
+      WHERE account_id = ?
+      ORDER BY created_at, id
+    `).all(id).map(toFinancialAccount)
+  }
+
+  createFinancialAccount(accountId, input) {
+    const ownerId = validateIdentifier(accountId, 'Account ID')
+    const financialAccount = validateFinancialAccountInput(input)
+    const id = randomUUID()
+    const createdAt = new Date().toISOString()
+    withTransaction(this.#database, () => {
+      this.#database.prepare(`
+        INSERT INTO personal_financial_accounts (
+          id, account_id, name, account_type, balance_cents, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        ownerId,
+        financialAccount.name,
+        financialAccount.type,
+        financialAccount.balanceCents,
+        createdAt,
+        createdAt,
+      )
+    })
+    return {
+      id,
+      ...financialAccount,
+      createdAt,
+      updatedAt: createdAt,
+    }
+  }
+
+  updateFinancialAccount(accountId, financialAccountId, input) {
+    const ownerId = validateIdentifier(accountId, 'Account ID')
+    const id = validateIdentifier(financialAccountId, 'Financial account ID')
+    const financialAccount = validateFinancialAccountInput(input)
+    const updatedAt = new Date().toISOString()
+    return withTransaction(this.#database, () => {
+      const result = this.#database.prepare(`
+        UPDATE personal_financial_accounts
+        SET name = ?, account_type = ?, balance_cents = ?, updated_at = ?
+        WHERE id = ? AND account_id = ?
+      `).run(
+        financialAccount.name,
+        financialAccount.type,
+        financialAccount.balanceCents,
+        updatedAt,
+        id,
+        ownerId,
+      )
+      if (result.changes === 0) {
+        return null
+      }
+      return toFinancialAccount(this.#database.prepare(`
+        SELECT id, name, account_type, balance_cents, created_at, updated_at
+        FROM personal_financial_accounts
+        WHERE id = ? AND account_id = ?
+      `).get(id, ownerId))
+    })
+  }
+
+  deleteFinancialAccount(accountId, financialAccountId) {
+    const ownerId = validateIdentifier(accountId, 'Account ID')
+    const id = validateIdentifier(financialAccountId, 'Financial account ID')
+    return withTransaction(this.#database, () => {
+      const result = this.#database.prepare(`
+        DELETE FROM personal_financial_accounts
+        WHERE id = ? AND account_id = ?
+      `).run(id, ownerId)
+      return result.changes > 0
+    })
   }
 
   close() {

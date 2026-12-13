@@ -2,6 +2,7 @@ import { ArrowUpRight, CirclePlus, Pencil, ShieldCheck } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 import { PaycheckAllocationChart } from '../components/PaycheckAllocationChart'
+import { FinancialAccountIcon } from '../components/FinancialAccountIcon'
 import { FINANCIAL_PRIORITY_OPTIONS } from '../data/financialPriorities'
 import { getAvatarInitials } from '../lib/onboarding'
 import {
@@ -9,29 +10,39 @@ import {
   formatCents,
   scalePaycheckCents,
 } from '../lib/paycheckCalculations'
+import {
+  calculateFinancialAccountSummary,
+  getFinancialAccountTypeLabel,
+} from '../lib/financialAccounts'
 import type { BudgetAllocation, FinancialView, PaycheckPlan } from '../types/paycheck'
 import type { PersonalProfile } from '../types/profile'
+import type { FinancialAccount } from '../types/financialAccount'
 
 interface PersonalOverviewPageProps {
   plans: PaycheckPlan[]
   profile: PersonalProfile
+  accounts: FinancialAccount[]
   saveStatus: 'saved' | 'saving' | 'error'
   onAddPaycheck: () => void
   onEditProfile: () => void
+  onViewAccounts: () => void
 }
 
 export function PersonalOverviewPage({
   plans,
   profile,
+  accounts,
   saveStatus,
   onAddPaycheck,
   onEditProfile,
+  onViewAccounts,
 }: PersonalOverviewPageProps) {
   const [view, setView] = useState<FinancialView>('weekly')
   const reduceMotion = useReducedMotion()
   const summary = calculatePlansSummary(plans, view)
   const monthlySummary = calculatePlansSummary(plans, 'monthly')
   const chartAllocations = aggregateAllocations(plans, view)
+  const accountSummary = calculateFinancialAccountSummary(accounts)
 
   return (
     <motion.div
@@ -79,6 +90,47 @@ export function PersonalOverviewPage({
         <button className="personal-edit-profile-button" type="button" onClick={onEditProfile}>
           <Pencil size={13} aria-hidden="true" /> Edit profile
         </button>
+      </section>
+
+      <section className="surface-card personal-balance-panel" aria-labelledby="personal-balances-title">
+        <div className="panel-heading personal-balance-panel-heading">
+          <div>
+            <span className="panel-kicker">MANUAL ACCOUNT BALANCES</span>
+            <h2 id="personal-balances-title">Your accounts</h2>
+          </div>
+          <button className="secondary-button" type="button" onClick={onViewAccounts}>
+            Manage accounts
+          </button>
+        </div>
+        <div className="personal-balance-totals" aria-label="Personal account totals">
+          <div><span>Total assets</span><strong>{formatCents(accountSummary.totalAssetsCents)}</strong></div>
+          <div><span>Total liabilities</span><strong>{formatCents(accountSummary.totalLiabilitiesCents)}</strong></div>
+          <div><span>Net worth</span><strong>{formatCents(accountSummary.netWorthCents)}</strong></div>
+        </div>
+        {accounts.length > 0 ? (
+          <ul className="personal-balance-account-list" aria-label="Manually maintained account balances">
+            {accounts.map((financialAccount) => (
+              <li key={financialAccount.id}>
+                <FinancialAccountIcon type={financialAccount.type} size={16} />
+                <span className="personal-balance-account-copy">
+                  <strong>{financialAccount.name}</strong>
+                  <small>{getFinancialAccountTypeLabel(financialAccount.type)} · manually maintained</small>
+                </span>
+                <strong className={financialAccount.balanceCents < 0 ? 'financial-account-negative' : undefined}>
+                  {formatCents(financialAccount.balanceCents)}
+                </strong>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="personal-balance-empty">
+            <p>No account balances entered. Paycheck plans and planned savings are not actual account balances.</p>
+            <button type="button" onClick={onViewAccounts}>Add a personal account</button>
+          </div>
+        )}
+        <p className="personal-balance-disclaimer">
+          Balances are entered and updated by you; they are not bank-connected.
+        </p>
       </section>
 
       <div className="financial-view-toggle" role="group" aria-label="Financial summary period">
@@ -160,17 +212,6 @@ export function PersonalOverviewPage({
               allocatedCents={summary.totalAllocatedCents}
               paycheckCents={summary.totalIncomeCents}
             />
-            <section className="surface-card actuals-empty-card">
-              <span className="panel-kicker">ACTUALS</span>
-              <h2>No completed transactions</h2>
-              <p>
-                This planner tracks what you intend to do, not what has happened.
-                Planned savings are not included as account balances or actual spending.
-              </p>
-              <div className="actuals-empty-divider" />
-              <span>Actual balance <strong>Not connected</strong></span>
-              <span>Actual spending <strong>Not tracked</strong></span>
-            </section>
           </div>
           <section className="monthly-estimate-note">
             <span>ESTIMATED MONTHLY TAKE-HOME</span>

@@ -6,6 +6,9 @@ const CHANNELS = Object.freeze({
   getSession: 'finora:auth:get-session',
   logout: 'finora:auth:logout',
   savePersonalData: 'finora:personal:save',
+  createFinancialAccount: 'finora:personal:accounts:create',
+  updateFinancialAccount: 'finora:personal:accounts:update',
+  deleteFinancialAccount: 'finora:personal:accounts:delete',
 })
 
 async function invoke(channel, payload) {
@@ -29,4 +32,10 @@ contextBridge.exposeInMainWorld('finora', Object.freeze({
   logout: (sessionToken) => invoke(CHANNELS.logout, { sessionToken }),
   savePersonalData: (sessionToken, data) =>
     invoke(CHANNELS.savePersonalData, { sessionToken, ...data }),
+  createFinancialAccount: (sessionToken, account) =>
+    invoke(CHANNELS.createFinancialAccount, { sessionToken, account }),
+  updateFinancialAccount: (sessionToken, accountId, account) =>
+    invoke(CHANNELS.updateFinancialAccount, { sessionToken, accountId, account }),
+  deleteFinancialAccount: (sessionToken, accountId) =>
+    invoke(CHANNELS.deleteFinancialAccount, { sessionToken, accountId }),
 }))

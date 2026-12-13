@@ -13,14 +13,16 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TransactionsPage } from './pages/TransactionsPage'
-import type { AuthSession, PublicAccount } from './types/auth'
+import type { AuthSession, FinoraApi, PublicAccount } from './types/auth'
 import type { FinancialMode, PageId, Theme } from './types/finance'
 import type { PaycheckPlan } from './types/paycheck'
 import type { PersonalProfile } from './types/profile'
+import type { FinancialAccount, FinancialAccountInput } from './types/financialAccount'
 import { PaycheckPlannerPage } from './pages/PaycheckPlannerPage'
 import { PersonalModePrompt } from './pages/PersonalModePrompt'
 import { PersonalOverviewPage } from './pages/PersonalOverviewPage'
 import { PersonalEmptyPage } from './pages/PersonalEmptyPage'
+import { PersonalAccountsPage } from './pages/PersonalAccountsPage'
 import { getAvatarInitials } from './lib/onboarding'
 import {
   createPersonalSaveQueue,
@@ -46,6 +48,8 @@ function App() {
   const [dataMode, setDataMode] = useState<FinancialMode>('demo')
   const [account, setAccount] = useState<PublicAccount | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved')
+  const [accountSaveStatus, setAccountSaveStatus] = useState<SaveStatus>('saved')
+  const [financialAccounts, setFinancialAccounts] = useState<FinancialAccount[]>([])
   const [paycheckPlans, setPaycheckPlans] = useState<PaycheckPlan[]>([])
   const [personalProfile, setPersonalProfile] = useState<PersonalProfile>({
     firstName: '',
@@ -53,6 +57,8 @@ function App() {
   })
   const accountRef = useRef<PublicAccount | null>(null)
   const sessionTokenRef = useRef<string | null>(null)
+  const financialAccountSessionEpochRef = useRef(0)
+  const financialAccountMutationQueueRef = useRef<Promise<void>>(Promise.resolve())
   const profileRef = useRef(personalProfile)
   const plansRef = useRef(paycheckPlans)
   const [persistenceQueue] = useState<PersonalSaveQueue>(() =>
@@ -79,9 +85,12 @@ function App() {
     invalidatePendingWrites()
     accountRef.current = session.account
     sessionTokenRef.current = session.sessionToken
+    financialAccountSessionEpochRef.current += 1
     profileRef.current = session.profile
     plansRef.current = session.plans
     setAccount(session.account)
+    setFinancialAccounts(session.financialAccounts)
+    setAccountSaveStatus('saved')
     setPersonalProfile(session.profile)
     setPaycheckPlans(session.plans)
     setSaveStatus('saved')
@@ -125,6 +134,65 @@ function App() {
     setPersonalProfile(profile)
     queuePersonalSave(profile, plansRef.current)
   }, [queuePersonalSave])
+
+  const performFinancialAccountMutation = async (
+    operation: (api: FinoraApi, token: string) => Promise<FinancialAccount[]>,
+  ) => {
+    const api = window.finora
+    const token = sessionTokenRef.current
+    if (!api || !token) {
+      throw new Error('Sign in to manage personal financial accounts.')
+    }
+
+    const sessionEpoch = financialAccountSessionEpochRef.current
+    const mutation = financialAccountMutationQueueRef.current.then(async () => {
+      if (
+        sessionEpoch !== financialAccountSessionEpochRef.current ||
+        token !== sessionTokenRef.current
+      ) {
+        return
+      }
+      setAccountSaveStatus('saving')
+      try {
+        const updatedAccounts = await operation(api, token)
+        if (
+          sessionEpoch !== financialAccountSessionEpochRef.current ||
+          token !== sessionTokenRef.current
+        ) {
+          return
+        }
+        setFinancialAccounts(updatedAccounts)
+        setAccountSaveStatus('saved')
+      } catch (error) {
+        if (
+          sessionEpoch !== financialAccountSessionEpochRef.current ||
+          token !== sessionTokenRef.current
+        ) {
+          return
+        }
+        setAccountSaveStatus('error')
+        throw error instanceof Error
+          ? error
+          : new Error('The financial account change could not be completed.')
+      }
+    })
+    financialAccountMutationQueueRef.current = mutation.then(
+      () => undefined,
+      () => undefined,
+    )
+    return mutation
+  }
+
+  const createFinancialAccount = (input: FinancialAccountInput) =>
+    performFinancialAccountMutation((api, token) => api.createFinancialAccount(token, input))
+
+  const updateFinancialAccount = (accountId: string, input: FinancialAccountInput) =>
+    performFinancialAccountMutation((api, token) =>
+      api.updateFinancialAccount(token, accountId, input),
+    )
+
+  const deleteFinancialAccount = (accountId: string) =>
+    performFinancialAccountMutation((api, token) => api.deleteFinancialAccount(token, accountId))
 
   const commitPlans = useCallback((plans: PaycheckPlan[]) => {
     plansRef.current = plans
@@ -201,11 +269,14 @@ function App() {
     }
     await window.finora.logout(token)
     invalidatePendingWrites()
+    financialAccountSessionEpochRef.current += 1
     accountRef.current = null
     sessionTokenRef.current = null
     profileRef.current = { firstName: '', priorities: [] }
     plansRef.current = []
     setAccount(null)
+    setFinancialAccounts([])
+    setAccountSaveStatus('saved')
     setPersonalProfile(profileRef.current)
     setPaycheckPlans([])
     setSaveStatus('saved')
@@ -237,9 +308,11 @@ function App() {
             <PersonalOverviewPage
               plans={paycheckPlans}
               profile={personalProfile}
+              accounts={financialAccounts}
               saveStatus={saveStatus}
               onAddPaycheck={() => setActivePage('paycheck-planner')}
               onEditProfile={() => setActivePage('settings')}
+              onViewAccounts={() => setActivePage('accounts')}
             />
           )
         case 'paycheck-planner':
@@ -252,6 +325,16 @@ function App() {
               onDeletePlan={deletePaycheckPlan}
             />
           )
+        case 'accounts':
+          return (
+            <PersonalAccountsPage
+              accounts={financialAccounts}
+              saveStatus={accountSaveStatus}
+              onCreateAccount={createFinancialAccount}
+              onUpdateAccount={updateFinancialAccount}
+              onDeleteAccount={deleteFinancialAccount}
+            />
+          )
         case 'settings':
           return (
             <SettingsPage
@@ -260,7 +343,7 @@ function App() {
               mode={dataMode}
               profile={personalProfile}
               onSaveProfile={commitProfile}
-              account={account}
+              account={dataMode === 'personal' ? account : null}
               saveStatus={saveStatus}
               onLogout={logout}
             />
@@ -294,7 +377,7 @@ function App() {
             mode={dataMode}
             profile={personalProfile}
             onSaveProfile={commitProfile}
-            account={account}
+            account={dataMode === 'personal' ? account : null}
             saveStatus={saveStatus}
             onLogout={logout}
           />
@@ -399,7 +482,7 @@ function App() {
                 }}
                 personalName={personalProfile.firstName}
                 personalInitials={getAvatarInitials(personalProfile.firstName)}
-                account={account}
+                account={dataMode === 'personal' ? account : null}
                 saveStatus={saveStatus}
                 onToggleTheme={toggleTheme}
                 onLogout={logout}

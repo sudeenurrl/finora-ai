@@ -15,6 +15,12 @@ interface IpcResponse {
     account: { email: string; createdAt?: string }
     profile: { firstName: string; priorities: string[] }
     plans: unknown[]
+    financialAccounts: Array<{
+      id: string
+      name: string
+      type: string
+      balanceCents: number
+    }>
   } | null
   error?: string
 }
@@ -217,6 +223,93 @@ describe('authenticated Electron IPC', () => {
       priorities: ['grow-savings'],
     })
     expect(database.getPaycheckPlans(firstAccountId!)).toEqual([firstPlan])
+  })
+
+  it('authorizes financial-account operations from the active session and isolates account switches', async () => {
+    const unauthenticated = await invoke(CHANNELS.createFinancialAccount, {
+      sessionToken: 'no-session',
+      account: { name: 'Checking', type: 'checking', balanceCents: 25_000 },
+    })
+    expect(unauthenticated).toMatchObject({ ok: false })
+    expect(await invoke(CHANNELS.updateFinancialAccount, {
+      sessionToken: 'no-session',
+      accountId: 'fictional-account-id',
+      account: { name: 'Checking', type: 'checking', balanceCents: 25_000 },
+    })).toMatchObject({ ok: false })
+    expect(await invoke(CHANNELS.deleteFinancialAccount, {
+      sessionToken: 'no-session',
+      accountId: 'fictional-account-id',
+    })).toMatchObject({ ok: false })
+    expect(await invoke(CHANNELS.createFinancialAccount, {
+      sessionToken: 'no-session',
+      accountId: 'renderer-selected-owner',
+      account: { name: 'Checking', type: 'checking', balanceCents: 25_000 },
+    })).toMatchObject({ ok: false })
+
+    const first = await invoke(CHANNELS.register, {
+      email: 'accounts-first@example.test',
+      preferredName: 'First',
+      password: TEST_PASSWORD,
+    })
+    const firstToken = first.value!.sessionToken
+    const firstAccounts = await invoke(CHANNELS.createFinancialAccount, {
+      sessionToken: firstToken,
+      account: { name: 'First checking', type: 'checking', balanceCents: 125_500 },
+    })
+    expect(firstAccounts).toMatchObject({
+      ok: true,
+      value: [{
+        name: 'First checking',
+        type: 'checking',
+        balanceCents: 125_500,
+      }],
+    })
+    const firstAccountId = firstAccounts.value![0].id
+
+    const second = await invoke(CHANNELS.register, {
+      email: 'accounts-second@example.test',
+      preferredName: 'Second',
+      password: TEST_PASSWORD,
+    })
+    const secondToken = second.value!.sessionToken
+    expect(await invoke(CHANNELS.getSession)).toMatchObject({
+      ok: true,
+      value: { financialAccounts: [] },
+    })
+    expect(await invoke(CHANNELS.updateFinancialAccount, {
+      sessionToken: secondToken,
+      accountId: firstAccountId,
+      account: { name: 'Changed', type: 'cash', balanceCents: 1 },
+    })).toMatchObject({ ok: false })
+    expect(await invoke(CHANNELS.deleteFinancialAccount, {
+      sessionToken: secondToken,
+      accountId: firstAccountId,
+    })).toMatchObject({ ok: false })
+    expect(await invoke(CHANNELS.updateFinancialAccount, {
+      sessionToken: firstToken,
+      accountId: firstAccountId,
+      account: { name: 'Changed', type: 'cash', balanceCents: 1 },
+    })).toMatchObject({ ok: false })
+
+    await invoke(CHANNELS.logout, { sessionToken: secondToken })
+    const firstLogin = await invoke(CHANNELS.login, {
+      email: 'accounts-first@example.test',
+      password: TEST_PASSWORD,
+    })
+    expect(firstLogin).toMatchObject({
+      ok: true,
+      value: {
+        financialAccounts: [{
+          id: firstAccountId,
+          name: 'First checking',
+          balanceCents: 125_500,
+        }],
+      },
+    })
+    expect(await invoke(CHANNELS.createFinancialAccount, {
+      sessionToken: secondToken,
+      account: { name: 'Stale session', type: 'cash', balanceCents: 1 },
+    })).toMatchObject({ ok: false })
   })
 
   it('reports failed database writes without replacing previously saved data', async () => {
